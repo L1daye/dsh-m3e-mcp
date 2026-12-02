@@ -31,7 +31,7 @@ tests/fixtures/fake-mcp.mjs  按模式装死的假 MCP server，只给错误注�
 tests/fixtures/studio/dev/serve.mjs  只回 200 的假 Studio，验"插件拉起/收起它"这个动作，不复制真站的渲染
 tests/reconnect.mjs 自动重连的独立验证进程（子进程归属清晰，探针读它的 JSON 结论）
 scripts/vendor-studio.mjs  发版前把 ../m3e-studio 拷成包内 studio/，清单只取它自己的 import map
-studio/             生成产物：384 个文件 / 8.5 MB 的静态站。不进 git，但**必须在 package.json 的 files 里**
+studio/             生成产物：375 个文件 / 8.4 MB 的静态站。不进 git，但**必须在 package.json 的 files 里**
 .gitignore          挡 node_modules / dist / studio / *.log；studio/ 虽被忽略，仍随 npm 包发出去
 ```
 
@@ -60,7 +60,7 @@ client.js  →  POST /m3e/api/surface {surface:"off"|"on"}
 - 工具自身的 `execute` 会检查 `runtime.client`，关掉后调用会报一句明确的话，而不是挂死。
 - 子进程意外死后 `autoReconnect`（默认 true）按 1s/4s/9s 退避重连，60 秒窗口内最多 3 次；第 4 次停手并把原因写进 `lastError`。手动 `off` 会清空这个计数。
 - 三个入口都能切：chip 菜单、`m3e_surface` 工具、`/m3e on|off|status|selfcheck|update|studio` 命令。
-- Studio **现在随包发**：`studio/` 是 `npm run vendor` 从 m3e-studio 生成的一份静态站（按它的 import map 裁剪，384 个文件 / 8.5 MB），装完插件就有，不用再配 `studioDir`。桥不代理它、不依赖它的源码，但**会把它拉起来**：插件加载时先探活 `studioUrl`（默认 `http://127.0.0.1:4317/`），没起就 spawn，卸载时收掉。目录三源，顺序是 `studioDir` 配置 → 包内 `studio/` → 插件旁边的 `m3e-studio`（开发态），**每个来源自带入口脚本**（包内走 `host/studio-serve.mjs`，其余走 `dev/serve.mjs`）。包内那份不实现 `/bake`。`studioAutostart: false` 退回"只探活、只跳转"。`/m3e/api/studio?start=1` 是"点了才起"的那条路，chip 的"打开 Studio"在不可达时会走它。
+- Studio **现在随包发**：`studio/` 是 `npm run vendor` 从 m3e-studio 生成的一份静态站（按它的 import map 裁剪，375 个文件 / 8.4 MB），装完插件就有，不用再配 `studioDir`。桥不代理它、不依赖它的源码，但**会把它拉起来**：插件加载时先探活 `studioUrl`（默认 `http://127.0.0.1:4317/`），没起就 spawn，卸载时收掉。目录三源，顺序是 `studioDir` 配置 → 包内 `studio/` → 插件旁边的 `m3e-studio`（开发态），**每个来源自带入口脚本**（包内走 `host/studio-serve.mjs`，其余走 `dev/serve.mjs`）。包内那份不实现 `/bake`。`studioAutostart: false` 退回"只探活、只跳转"。`/m3e/api/studio?start=1` 是"点了才起"的那条路，chip 的"打开 Studio"在不可达时会走它。
 - `selfcheck` 会真的调一次 `list_components`（不是只列工具），结论带阶段与耗时；它**不会**替用户把开关打开——surface 关着就直接报 `surface is off`。
 
 ## 怎么开发
@@ -75,13 +75,18 @@ npm install
 
 # 1) 不重启就验（假 ctx 跑 apply，真起进程、真调一次、再关再开）
 node tests/probe.mjs
-#   期望：8 个工具 → list_components 有输出 → running 6/6 → 关掉后 0 工具、再打开 6 个
-#   另加：CLI 的 source 必须是 package；kill 子进程后 status 必须报 not running 且能重启；
-#        并发两次开启只起一个进程、关闭后不留孤儿（这两条只在 win32 上跑进程计数）；
-#        三个版本比较用例、两条门槛（CLI >= 2.13.8 / node >= 22）、渲染带计数；
-#        错误注入四组：握手超时 / tools-list 超时 / tools-call 超时 / 启动即崩；
-#        /m3e 命令四条、自动重连两条（后者在独立进程 tests/reconnect.mjs 里跑）
-#   全绿是 36 项（含 /m3e studio 探活、Studio 自动启动三条：拉起 / 收起 / 关开关不起）。
+#   全绿是 36 项，退出码 0。分组固定，改断言时按这九组对数（3+4+2+4+5+7+2+4+5）：
+#     3  版本比较：相等 / 大小与预发布序 / 解析不了按相等
+#     4  启动面：注册 8 个工具 / list_components 有输出 / running 6/6 / CLI 的 source=package
+#     2  门槛：CLI >= 2.13.8、Host 的 node >= 22
+#     4  开关：关掉 0 工具且进程停 / 再开 6 个 / 渲染带 6/6 计数 / 收尾停在 on
+#     5  /m3e 命令：status / selfcheck / off+on / studio 给地址 / 非法参数给用法
+#     7  错误注入（tests/fixtures/fake-mcp.mjs）：握手超时 2、tools-list 超时 2、
+#        tools-call 超时 2、启动即崩 1
+#     2  自动重连：被杀后自己回来 / 连崩 4 次停手（跑在独立进程 tests/reconnect.mjs）
+#     4  Studio 自启：拉起 / 卸载收起 / studioAutostart=false 不起 / studioDir 指错说清原因
+#     5  win32 存活判据：kill 后不自欺 / 工具面归零 / 再点开启真重启 / 并发只起一个 / 不留孤儿
+#   不是 win32 时，"自动重连"与"win32 存活判据"两组打印 [skip]，少 7 项——别当成回归。
 
 # 2) 语法
 node --check host/index.js ; node --check client.js
@@ -122,7 +127,7 @@ npm pack --pack-destination dist        # 注意 files 白名单，别把 tests/
 3. ~~**错误注入测试**~~ —— **0.2.2 做了**：`tests/fixtures/fake-mcp.mjs` 按 `FAKE_MCP_MODE` 装死（hang-init / hang-list / hang-call / crash），probe 用独立假 ctx 起四个实例断言：超时后不进 running、`lastError` 指到具体阶段、`tools/list` 失败会回滚工具面、握手失败会收掉子进程、`tools/call` 超时不误杀 server、崩溃带退出码。为此 `initTimeoutMs` / `listTimeoutMs` 从常量变成可注入（默认 20s / 30s）。
 4. ~~**工具校验收紧**~~ —— **0.2.1 做了**：`client.js` 的 POST 不再 `.catch(() => {})`；失败时 chip 变红、显示"失败"+原因、8 秒后退场，并重拉一次真实状态把档位弹回。
 
-5. ~~**Studio 随包发**~~ —— **做了**：`scripts/vendor-studio.mjs` 按 import map 裁出 384 个文件 / 8.5 MB 的静态站；`host/studio-serve.mjs` 只读服务且不实现 `/bake`；目录解析变成 `studioDir` → 包内 → 兄弟目录，每个来源自带入口脚本。装完插件就有 Studio，不用再配路径。
+5. ~~**Studio 随包发**~~ —— **做了**：`scripts/vendor-studio.mjs` 按 import map 裁出 375 个文件 / 8.4 MB 的静态站；`host/studio-serve.mjs` 只读服务且不实现 `/bake`；目录解析变成 `studioDir` → 包内 → 兄弟目录，每个来源自带入口脚本。装完插件就有 Studio，不用再配路径。
 
 ## 不要做
 
