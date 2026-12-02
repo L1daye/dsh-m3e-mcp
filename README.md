@@ -12,6 +12,10 @@
 六个工具：`list_components` / `get_component` / `search_components` / `get_usage_example` / `get_react_wrapper` / `list_css_properties`。
 两个自己的：`m3e_status`（只读体检）、`m3e_surface`（开关，也可直接用工具切）。
 
+![M3E Studio 的形状页：左侧导航、中间 35 个剪影、右栏是导出的 brief JSON](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/studio.jpg)
+
+包里那份 Studio：挑完形状、配色、动效、组件和字体，右栏直接是这段 brief JSON。
+
 ## 装
 
 `@m3e/mcp` 是这个插件自己的 dependency，**装插件就把它一起装下来，不用再 `npm i -g`**。包里还带了一份裁剪过的 M3E Studio，装完就有，不用另外 clone。
@@ -63,6 +67,10 @@ CLI 按四条路找，顺序即优先级：
 | `m3e_surface` 工具 | 让模型自己切；`m3e_status` 看体检结果 |
 | `/m3e on\|off\|status\|selfcheck\|update\|studio` | 键盘党、headless、没有 web 界面的 profile |
 
+![输入框左侧的 m3e chip 展开后的菜单：关闭 / 开启 / 自检 / 检查更新 / 打开 Studio](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/chip-menu.png)
+
+菜单里除了两档开关，还有「自检」「检查更新」「打开 Studio」。chip 上的 `6/6` 是当前可见的工具数。
+
 `/m3e selfcheck` 会真的调一次 `list_components` 并报出阶段与耗时——比"工具好像没反应"有用。
 `/m3e update` 是**唯一**会联网的动作：显式触发，查 npmmirror、失败再查 npmjs，6 秒超时，只报告不安装。
 `/m3e studio` 与 chip 菜单里的「打开 Studio」是同一条路：先探活 `127.0.0.1:4317`，可达就开新标签页。
@@ -79,6 +87,14 @@ Studio **随包发**：插件里带了一份从 m3e-studio 裁出来的静态站
 - 桥不代理 Studio、也不读它的源码
 
 子进程意外死掉时，插件的 `autoReconnect`（默认开）会按 1s / 4s / 9s 重连，60 秒内最多 3 次；第 4 次停手并把原因写进状态。手动关掉会清空这个计数，不会把进程又拉起来。
+
+## 给了 brief 和没给 brief
+
+同一个提示词、同样只跑一轮，A 什么都不给，B 先在这份 Studio 里挑好设计语言、把 brief 一起喂进去：
+
+![两屏手机音乐播放器并排：左边 A 由模型自己决定设计，右边 B 按 brief 实现](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg)
+
+能看见的差别在一致性上，不在审美上：A 的六张封面各走各的色相，渐变方向也不统一；B 的封面、筛选片、fab、底栏全落在同一套令牌里，形状用的是选过的那几个剪影。brief 能管住的就是这一层。
 
 ## 开关状态
 
