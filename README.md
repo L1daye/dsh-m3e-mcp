@@ -12,9 +12,9 @@
 六个工具：`list_components` / `get_component` / `search_components` / `get_usage_example` / `get_react_wrapper` / `list_css_properties`。
 两个自己的：`m3e_status`（只读体检）、`m3e_surface`（开关，也可直接用工具切）。
 
-![M3E Studio 的形状页：左侧导航、中间 35 个剪影、右栏是导出的 brief JSON](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/studio.jpg)
+![M3E Studio 的六个页面：形状、配色、动效、组件、字体、对比度，右栏始终是导出的 brief JSON](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/studio-views.jpg)
 
-包里那份 Studio：挑完形状、配色、动效、组件和字体，右栏直接是这段 brief JSON。
+包里那份 Studio 的八页里挑的六页。左栏选，右栏实时就是这段 brief JSON；预览全是真 `@m3e/web` 组件，色值由 `m3e-theme` 现场算，不是示意图。
 
 ## 装
 
@@ -92,7 +92,7 @@ Studio **随包发**：插件里带了一份从 m3e-studio 裁出来的静态站
 
 同一个提示词、同样只跑一轮，A 什么都不给，B 先在这份 Studio 里挑好设计语言、把 brief 一起喂进去。两边各拍三屏——资料库、正在播放、队列：
 
-![两行六屏手机音乐播放器：上面 A 由模型自己决定设计，下面 B 按 brief 实现；每行依次是资料库、正在播放、队列](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg)
+![两行六屏手机音乐播放器：上面 A 由模型自己决定设计，下面 B 按 brief 实现；每行依次是资料库、正在播放、队列](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg?v=2)
 
 差别不只在配色。B 的正在播放多了音质标签、引言和底部操作条，封面是挑过的五边形剪影；队列面板带 `1/8` 进度环和三个排序按钮。A 的对应页面只有封面、进度条和一排控件，队列是一张列表。三屏之间 B 的形状、字体、层级出自同一套取值；A 的封面则各走各的渐变。
 

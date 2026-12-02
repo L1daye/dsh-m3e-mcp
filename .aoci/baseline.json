@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-01T12:07:30Z",
-  "updated_at": "2026-12-02T19:43:53Z",
+  "updated_at": "2026-12-02T19:54:41Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -23,15 +23,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "dedebf499d18ee4bea38273447b19753aeeedfcbb5e66667ab1ea47ff8fd4c2f",
-      "size": 7662,
-      "normalized_sha256": "dedebf499d18ee4bea38273447b19753aeeedfcbb5e66667ab1ea47ff8fd4c2f"
+      "sha256": "651d833f8cd4adc403fc659d8bc482164962c016fd4f1246500910aa2b5cd3b6",
+      "size": 7778,
+      "normalized_sha256": "651d833f8cd4adc403fc659d8bc482164962c016fd4f1246500910aa2b5cd3b6"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "4687319fb404a1d34ab6a3bbc3235a2c04ec486d8818a3f6134b4ef597d5b574",
-      "size": 6761,
-      "normalized_sha256": "4687319fb404a1d34ab6a3bbc3235a2c04ec486d8818a3f6134b4ef597d5b574"
+      "sha256": "97a330b1b94f08e8b5d5ca9162e6c5ebf1a56e265792143d45c685f916f3b168",
+      "size": 6784,
+      "normalized_sha256": "97a330b1b94f08e8b5d5ca9162e6c5ebf1a56e265792143d45c685f916f3b168"
     },
     "aoci.meta.txt": {
       "role": "index",
