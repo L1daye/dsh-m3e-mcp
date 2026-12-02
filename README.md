@@ -1,5 +1,7 @@
 # dsh-m3e-mcp — 官方 @m3e/mcp 的 DSH 桥
 
+[![npm](https://img.shields.io/npm/v/dsh-m3e-mcp.svg)](https://www.npmjs.com/package/dsh-m3e-mcp) [![GitHub](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/L1daye/dsh-m3e-mcp)
+
 把官方编目服务器 [`@m3e/mcp`](https://github.com/matraic/m3e/tree/main/packages/mcp) 的六个工具桥进 DeepSeek Harness，并给一个两档开关：
 
 | 档位 | 行为 |
@@ -12,7 +14,13 @@
 
 ## 装
 
-`@m3e/mcp` 是这个插件自己的 dependency，**装插件就把它一起装下来，不用再 `npm i -g`**。
+`@m3e/mcp` 是这个插件自己的 dependency，**装插件就把它一起装下来，不用再 `npm i -g`**。包里还带了一份裁剪过的 M3E Studio，装完就有，不用另外 clone。
+
+```powershell
+npm i dsh-m3e-mcp
+```
+
+开发态要改代码就直接链本目录：
 
 ```powershell
 # profile 里加两行：
