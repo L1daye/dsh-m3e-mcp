@@ -18,6 +18,14 @@
     "material-3",
     "mcp"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/L1daye/dsh-m3e-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/L1daye/dsh-m3e-mcp/issues"
+  },
+  "homepage": "https://github.com/L1daye/dsh-m3e-mcp#readme",
   "dependencies": {
     "@m3e/mcp": "^2.13.8"
   },
