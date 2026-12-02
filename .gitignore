@@ -1,0 +1,17 @@
+# 依赖不进版本库：@m3e/mcp 是 dependency，一次装下来 109 个包、约 59 MB。
+# 消费方 npm install 会自己装（tarball 里不含 node_modules）。
+node_modules/
+
+# 打包产物（npm pack --pack-destination dist）
+dist/
+
+# 包内 Studio：npm run vendor 从 ../m3e-studio 生成，384 个文件 / 8.5 MB。
+# 不进 git，但**必须留在 package.json 的 files 里**——npm 的白名单不受 .gitignore 影响，
+# 少了它桥就没有站可以起。
+/studio/
+
+# 本地日志
+*.log
+
+# AOCI 维护时留下的备份快照（它的 exclude_files 里也是这组规则）
+*.backup.*

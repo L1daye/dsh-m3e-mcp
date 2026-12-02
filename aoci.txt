@@ -1,0 +1,7 @@
+#AOCI-ROOT-MANIFEST: 1
+#Format-Version: cognition-volumes/v1
+#Locale: en-US
+#Project: DSH plugin bridging official @m3e/mcp: spawns its CLI over stdio, registers six catalog tools as mcp__m3e__*, plus a two-position switch that unregisters them and stops the process.
+#Global-Invariants: - The six mcp__m3e__* names come from tools/list at runtime and are never hard-coded; switched off must mean 0 tools and 0 child processes; the CLI resolves bundled-first, then npm global, then npm_config_prefix; DSH ignores .mcp.json, so only a plugin-owned client can carry MCP.
+#Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
+#Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

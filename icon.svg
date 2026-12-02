@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" role="img" aria-label="m3e bridge">
+  <!--
+    dsh-m3e-mcp — 24×24 插件图标（透明底，跟 dsh-aoci 的 house style 一致：细描边 + 一个强调色）
+    造型全部取自 M3E 自己的开关：<m3e-switch> 的 track（胶囊）+ handle（右侧、选中态）+ 左侧目录网格。
+      · track   2.75..21.25 × 7.25..16.75，rx=4.75 —— 与 M3E track 的胶囊比例同构
+      · handle  cx=17 r=2.75，填充 —— 选中态手柄，代表"开启"
+      · grid    2×2 圆点 —— 被桥进来的那套组件编目
+      强调色用 #7c5cff，就是插件 chip 自身的 dsh-m3e-on 变量值；灰度 #8a8a8a 与同门图标同值。
+  -->
+  <rect x="2.75" y="7.25" width="18.5" height="9.5" rx="4.75" fill="none" stroke="#8a8a8a" stroke-width="1.5"/>
+  <g fill="#8a8a8a" opacity="0.9">
+    <circle cx="7.05" cy="10.6" r="1.05"/>
+    <circle cx="9.85" cy="10.6" r="1.05"/>
+    <circle cx="7.05" cy="13.4" r="1.05"/>
+    <circle cx="9.85" cy="13.4" r="1.05"/>
+  </g>
+  <circle cx="17" cy="12" r="2.75" fill="#7c5cff"/>
+</svg>

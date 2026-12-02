@@ -1,0 +1,63 @@
+{
+  "name": "dsh-m3e-mcp",
+  "version": "0.5.0",
+  "type": "module",
+  "description": "The official @m3e/mcp server bridged into DeepSeek Harness: its six catalog tools registered as mcp__m3e__*, plus a two-position switch (off / on) that unregisters every tool and stops the child process, so an unused MCP costs no context.",
+  "license": "MIT",
+  "author": "YG",
+  "engines": {
+    "dsh": ">=0.2.2-rc.1",
+    "node": ">=22"
+  },
+  "icon": "./icon.svg",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "m3e",
+    "material-3",
+    "mcp"
+  ],
+  "dependencies": {
+    "@m3e/mcp": "^2.13.8"
+  },
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host/index.js",
+    "host/mcp-client.js",
+    "host/http-util.js",
+    "host/studio-serve.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "AGENTS.md",
+    "README.md",
+    "icon.svg",
+    "studio/",
+    "tests/probe.mjs",
+    "tests/fixtures/fake-mcp.mjs",
+    "tests/reconnect.mjs",
+    "tests/fixtures/studio/dev/serve.mjs"
+  ],
+  "scripts": {
+    "vendor": "node scripts/vendor-studio.mjs",
+    "probe": "node tests/probe.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

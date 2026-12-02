@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>dsh-m3e-mcp · icon</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 13px/1.5 -apple-system, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif; }
+  .pane { padding: 22px 26px; }
+  .light { background: #f5f6f8; color: #15181e; }
+  .dark  { background: #101216; color: #e5e7eb; }
+  h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .55; margin: 0 0 16px; font-weight: 700; }
+  .row { display: flex; align-items: flex-end; gap: 26px; margin-bottom: 22px; }
+  .cell { text-align: center; }
+  .cell span { display: block; margin-top: 8px; font-size: 10.5px; opacity: .5; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1;
+          padding: 5px 9px; border-radius: 8px; border: 1px solid currentColor; }
+  .light .chip { color: #7c5cff; }
+  .dark .chip { color: #7c5cff; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .chip .num { opacity: .7; font-variant-numeric: tabular-nums; }
+  .pair { display: flex; align-items: center; gap: 14px; }
+  .note { font-size: 11.5px; opacity: .55; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="pane light">
+    <h2>light · 16 / 20 / 24 / 32 / 48 / 64 px</h2>
+    <div class="row">
+      <div class="cell"><img src="icon.svg" width="16" height="16" alt=""><span>16</span></div>
+      <div class="cell"><img src="icon.svg" width="20" height="20" alt=""><span>20</span></div>
+      <div class="cell"><img src="icon.svg" width="24" height="24" alt=""><span>24</span></div>
+      <div class="cell"><img src="icon.svg" width="32" height="32" alt=""><span>32</span></div>
+      <div class="cell"><img src="icon.svg" width="48" height="48" alt=""><span>48</span></div>
+      <div class="cell"><img src="icon.svg" width="64" height="64" alt=""><span>64</span></div>
+    </div>
+    <h2>与输入框那颗 chip 摆在一起</h2>
+    <div class="pair">
+      <img src="icon.svg" width="24" height="24" alt="">
+      <span class="chip"><span class="dot"></span>m3e<span>开启</span><span class="num">6/6</span><span>▾</span></span>
+    </div>
+    <div class="note">两者共用同一个紫 #7c5cff；图标里的胶囊就是 chip 里那颗开关的缩小版。</div>
+  </div>
+
+  <div class="pane dark">
+    <h2>dark · 16 / 20 / 24 / 32 / 48 / 64 px</h2>
+    <div class="row">
+      <div class="cell"><img src="icon.svg" width="16" height="16" alt=""><span>16</span></div>
+      <div class="cell"><img src="icon.svg" width="20" height="20" alt=""><span>20</span></div>
+      <div class="cell"><img src="icon.svg" width="24" height="24" alt=""><span>24</span></div>
+      <div class="cell"><img src="icon.svg" width="32" height="32" alt=""><span>32</span></div>
+      <div class="cell"><img src="icon.svg" width="48" height="48" alt=""><span>48</span></div>
+      <div class="cell"><img src="icon.svg" width="64" height="64" alt=""><span>64</span></div>
+    </div>
+    <h2>与输入框那颗 chip 摆在一起</h2>
+    <div class="pair">
+      <img src="icon.svg" width="24" height="24" alt="">
+      <span class="chip"><span class="dot"></span>m3e<span>开启</span><span class="num">6/6</span><span>▾</span></span>
+    </div>
+    <div class="note">灰度 #8a8a8a 在深色底上仍然够亮，靠 1.5 描边保持轮廓。</div>
+  </div>
+</body>
+</html>

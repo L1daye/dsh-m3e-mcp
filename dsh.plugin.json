@@ -1,0 +1,27 @@
+{
+  "id": "dsh-m3e-mcp",
+  "version": "0.4.0",
+  "description": "Bridges the official @m3e/mcp server (github.com/matraic/m3e, packages/mcp) into DeepSeek Harness. Registers its catalog tools as mcp__m3e__list_components / get_component / search_components / get_usage_example / get_react_wrapper / list_css_properties, and adds m3e_status plus m3e_surface — a two-position switch that unregisters the whole tool surface and stops the child process when the catalog is not needed.",
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "contributes": {
+    "tools": [
+      "m3e_status",
+      "m3e_surface"
+    ],
+    "mcp": [
+      "m3e"
+    ],
+    "commands": [],
+    "skills": []
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "m3e",
+    "material-3",
+    "mcp"
+  ]
+}
