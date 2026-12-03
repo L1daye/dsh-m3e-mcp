@@ -75,7 +75,7 @@ Besides the two positions, the menu carries "self-check", "check for updates" an
 `/m3e update` is the **only** action that goes online: explicitly triggered, queries npmmirror then npmjs, 6-second timeout, reports only and installs nothing.
 `/m3e studio` and the chip's "open Studio" are the same path: probe `127.0.0.1:4317`, and if it answers, open a new tab.
 
-Studio **ships inside the package**: the plugin carries a static site cut from m3e-studio (`studio/`, 375 files / 8.4 MB), so installing the plugin is enough — no second clone. It **starts with the plugin** (`studioAutostart`, on by default): on load the plugin probes, spawns what is missing, and stops it when DSH shuts down — no manual `npm run studio` after a reboot. A server that already answers is adopted rather than duplicated.
+Studio **ships inside the package**: the plugin carries a static site cut from m3e-studio (`studio/`, 377 files / 8.4 MB), so installing the plugin is enough — no second clone. It **starts with the plugin** (`studioAutostart`, on by default): on load the plugin probes, spawns what is missing, and stops it when DSH shuts down — no manual `npm run studio` after a reboot. A server that already answers is adopted rather than duplicated.
 
 Details:
 - Directory priority: the `studioDir` setting → the bundled `studio/` → a `m3e-studio` checkout beside the plugin (development). The bundled copy is served by `host/studio-serve.mjs`; the other two use their own `dev/serve.mjs`

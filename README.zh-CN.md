@@ -77,7 +77,7 @@ CLI 按四条路找，顺序即优先级：
 `/m3e update` 是**唯一**会联网的动作：显式触发，查 npmmirror、失败再查 npmjs，6 秒超时，只报告不安装。
 `/m3e studio` 与 chip 菜单里的「打开 Studio」是同一条路：先探活 `127.0.0.1:4317`，可达就开新标签页。
 
-Studio **随包发**：插件里带了一份从 m3e-studio 裁出来的静态站（`studio/`，375 个文件 / 8.4 MB），装完插件就有，不用另外 clone 一个仓库。它会**跟着插件一起启动**（`studioAutostart`，默认开）：插件加载时先探活，没起就 spawn，DSH 关掉时收掉——所以重启电脑之后不用再手动 `npm run studio`。探活可达时不会起第二个（沿用已在跑的那个）。
+Studio **随包发**：插件里带了一份从 m3e-studio 裁出来的静态站（`studio/`，377 个文件 / 8.4 MB），装完插件就有，不用另外 clone 一个仓库。它会**跟着插件一起启动**（`studioAutostart`，默认开）：插件加载时先探活，没起就 spawn，DSH 关掉时收掉——所以重启电脑之后不用再手动 `npm run studio`。探活可达时不会起第二个（沿用已在跑的那个）。
 
 细节：
 - 目录优先级：`studioDir` 配置 → 包内 `studio/` → 插件旁边的 `m3e-studio`（开发态）。包内那份由 `host/studio-serve.mjs` 提供，另外两种走各自的 `dev/serve.mjs`

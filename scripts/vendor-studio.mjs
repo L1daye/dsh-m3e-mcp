@@ -19,9 +19,13 @@ const OUT = join(PKG, 'studio')
 const VENDOR = join(OUT, 'vendor')
 
 // Studio 自己的文件。三个 json 是构建产物，随包发，不在用户机器上重生成。
+// package.json / package-lock.json 也一起拷：页面启动时会读它们，把「这份 brief 是哪一版
+// @m3e/web 算出来的」写进 generatedBy。不拷的话打包版只能写 unknown，而打包版正是
+// 绝大多数用户拿到的那一份 —— 那等于这条修复只在开发态生效。
 const STUDIO_FILES = [
   'index.html', 'app.js', 'demos.js', 'styles.css',
   'manifest.json', 'shapes.json', 'tokens.json',
+  'package.json', 'package-lock.json',
 ]
 
 const IMPORT_MAP = /<script type="importmap">([\s\S]*?)<\/script>/

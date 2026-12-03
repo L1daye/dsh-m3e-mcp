@@ -1,6 +1,6 @@
 {
   "name": "dsh-m3e-mcp",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "description": "The official @m3e/mcp server bridged into DeepSeek Harness: its six catalog tools registered as mcp__m3e__*, plus a two-position switch (off / on) that unregisters every tool and stops the child process, so an unused MCP costs no context.",
   "license": "MIT",
