@@ -1,5 +1,7 @@
 # dsh-m3e-mcp — 官方 @m3e/mcp 的 DSH 桥
 
+简体中文 · [English](README.en.md)
+
 [![npm](https://img.shields.io/npm/v/dsh-m3e-mcp.svg)](https://www.npmjs.com/package/dsh-m3e-mcp) [![GitHub](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/L1daye/dsh-m3e-mcp)
 
 把官方编目服务器 [`@m3e/mcp`](https://github.com/matraic/m3e/tree/main/packages/mcp) 的六个工具桥进 DeepSeek Harness，并给一个两档开关：
