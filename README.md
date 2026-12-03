@@ -1,117 +1,113 @@
-# dsh-m3e-mcp — 官方 @m3e/mcp 的 DSH 桥
+# dsh-m3e-mcp — a DSH bridge for the official @m3e/mcp
 
-简体中文 · [English](README.en.md)
+English · [简体中文](README.zh-CN.md)
 
 [![npm](https://img.shields.io/npm/v/dsh-m3e-mcp.svg)](https://www.npmjs.com/package/dsh-m3e-mcp) [![GitHub](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/L1daye/dsh-m3e-mcp)
 
-把官方编目服务器 [`@m3e/mcp`](https://github.com/matraic/m3e/tree/main/packages/mcp) 的六个工具桥进 DeepSeek Harness，并给一个两档开关：
+Bridges the six tools of the official catalog server [`@m3e/mcp`](https://github.com/matraic/m3e/tree/main/packages/mcp) into DeepSeek Harness, behind a two-position switch:
 
-| 档位 | 行为 |
+| Position | Behaviour |
 |---|---|
-| **开启** | spawn `node <@m3e/mcp>/dist/cli.js`，把它的工具注册成 `mcp__m3e__*` |
-| **关闭** | 全部从注册表摘掉，子进程停掉 —— 0 工具、0 进程、0 上下文 |
+| **on** | spawns `node <@m3e/mcp>/dist/cli.js` and registers its tools as `mcp__m3e__*` |
+| **off** | unregisters all of them and stops the child process — 0 tools, 0 processes, 0 context |
 
-六个工具：`list_components` / `get_component` / `search_components` / `get_usage_example` / `get_react_wrapper` / `list_css_properties`。
-两个自己的：`m3e_status`（只读体检）、`m3e_surface`（开关，也可直接用工具切）。
+Six catalog tools: `list_components` / `get_component` / `search_components` / `get_usage_example` / `get_react_wrapper` / `list_css_properties`.
+Two of its own: `m3e_status` (read-only health check) and `m3e_surface` (the switch, also callable as a tool).
 
-![M3E Studio 的六个页面：形状、配色、动效、组件、字体、对比度，右栏始终是导出的 brief JSON](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/studio-views.jpg)
+![Six pages of M3E Studio — shapes, colour, motion, components, type, contrast — with the exported brief JSON always on the right](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/studio-views.jpg)
 
-包里那份 Studio 的八页里挑的六页。左栏选，右栏实时就是这段 brief JSON；预览全是真 `@m3e/web` 组件，色值由 `m3e-theme` 现场算，不是示意图。
+Six of the eight Studio pages, taken from the copy inside the package. Pick on the left, the brief JSON updates on the right; every preview is a real `@m3e/web` element and every colour is derived live by `m3e-theme`, not a mockup.
 
-## 装
+## Install
 
-`@m3e/mcp` 是这个插件自己的 dependency，**装插件就把它一起装下来，不用再 `npm i -g`**。包里还带了一份裁剪过的 M3E Studio，装完就有，不用另外 clone。
+`@m3e/mcp` is a dependency of this plugin, so **installing the plugin installs it too — no `npm i -g` needed**. The package also carries a trimmed copy of M3E Studio, so there is nothing else to clone.
 
 ```powershell
 npm i dsh-m3e-mcp
 ```
 
-开发态要改代码就直接链本目录：
+To hack on the plugin, link the working directory instead:
 
 ```powershell
-# profile 里加两行：
-#   dependencies:  "dsh-m3e-mcp": "link:<本目录>"
+# add two lines to the profile:
+#   dependencies:  "dsh-m3e-mcp": "link:<this directory>"
 #   dsh.profile.bundles: ["dsh-m3e-mcp"]
-# 重启 DSH
+# restart DSH
 ```
 
-用 `link:` 挂开发目录时，profile 那侧的包管理器不会替你装被链对象的依赖 —— 先在插件目录跑一次 `npm install`。
-从 tarball / registry 安装的话 npm 会自己装好，这一步可以跳过。
+With a `link:` install, the profile's package manager does not install the linked package's dependencies — run `npm install` once inside the plugin directory first.
+Installing from a tarball or the registry handles this for you.
 
-> **国内网络**：`npm install` 这一步要从 npm 源拉 109 个包（约 59 MB），慢或不通时先把源换成国内镜像：
-> `npm config set registry https://registry.npmmirror.com`（或单次 `npm i --registry=https://registry.npmmirror.com`）。
-> 只有安装期需要网络：装完之后运行期不联网——插件只 spawn 本地 CLI，不访问 GitHub，也不访问任何 CDN。
+> **Slow registry**: `npm install` pulls 109 packages (about 59 MB) from npm. If that is slow or blocked, switch the registry first:
+> `npm config set registry https://registry.npmmirror.com` (or per-command: `npm i --registry=https://registry.npmmirror.com`).
+> Network access is needed at install time only. At runtime the plugin spawns a local CLI and touches nothing else — no GitHub, no CDN.
 
-CLI 按四条路找，顺序即优先级：
+The CLI is looked up along four paths, in priority order:
 
-1. `config.cli` —— 显式写死，永远第一（写错了就报错，不会被别的路悄悄顶掉）
-2. 插件自带的 `@m3e/mcp` —— `require.resolve` 从包目录往上走，覆盖 npm 嵌套落点与 pnpm 提升两种
-3. npm 全局目录 `%APPDATA%\npm\node_modules` —— `npm i -g` 的老用户仍然算数
-4. `npm_config_prefix` —— 换过 `--prefix` 的人
+1. `config.cli` — pinned explicitly, always first (a bad path reports an error instead of being silently overridden)
+2. the bundled `@m3e/mcp` — `require.resolve` walks up from the package directory, covering both npm nesting and pnpm hoisting
+3. the npm global directory `%APPDATA%\npm\node_modules` — still valid for `npm i -g` veterans
+4. `npm_config_prefix` — for anyone who changed `--prefix`
 
-自带那份永远排在全局前面：跑哪一版由插件的 `package-lock.json` 决定，不被用户碰巧全局装了什么牵着走。
-全局那份不会消失，只是降级成兜底；两份同时存在时 `m3e_status` 会多一行 `also on disk（未使用）`，
-如果闲置那份反而更新，会在后面标一个 `（比在用的新）`。
+The bundled copy always outranks the global one: which version runs is decided by the plugin's own `package-lock.json`, not by whatever the user happens to have installed globally.
+The global copy is not removed, just demoted to a fallback; when both exist, `m3e_status` adds an `also on disk (unused)` line, and if that idle copy is actually newer it gets a `(newer than the active one)` marker.
 
-两道硬门槛：Host 的 Node 必须 >= 22，解析到的 `@m3e/mcp` 必须 >= 2.13.8。不满足时 `startClient` 直接拒绝并说明原因，
-`m3e_status` 里 `nodeSupported` / `cliOutdated` 会亮出来——不会让你对着一个起不来的进程猜。
-四者都不中时它会明说查过哪几处。
+Two hard gates: the host Node must be >= 22, and the resolved `@m3e/mcp` must be >= 2.13.8. When either fails, `startClient` refuses and says why, and `m3e_status` surfaces `nodeSupported` / `cliOutdated` — no guessing at a process that will not start.
+When none of the four paths hit, it lists which ones it checked.
 
-代价：插件目录会多出约 59 MB（`@m3e/mcp` 拖着 `@m3e/web`、`@modelcontextprotocol/sdk`、`lit` 等 109 个包）。
+The cost: the plugin directory grows by about 59 MB (`@m3e/mcp` drags in `@m3e/web`, `@modelcontextprotocol/sdk`, `lit` and the rest of the 109 packages).
 
-## 三个入口
+## Three entry points
 
-同一件事可以在三个地方做，行为一致：
+The same switch is reachable from three places, with identical behaviour:
 
-| 入口 | 适合 |
+| Entry point | Best for |
 |---|---|
-| 输入框左侧那颗 chip | 鼠标党；菜单里还有「自检」「检查更新」 |
-| `m3e_surface` 工具 | 让模型自己切；`m3e_status` 看体检结果 |
-| `/m3e on\|off\|status\|selfcheck\|update\|studio` | 键盘党、headless、没有 web 界面的 profile |
+| the chip left of the composer | mouse users; its menu also carries "self-check" and "check for updates" |
+| the `m3e_surface` tool | letting the model flip it; `m3e_status` reports the result |
+| `/m3e on\|off\|status\|selfcheck\|update\|studio` | keyboard users, headless, profiles without a web UI |
 
-![输入框左侧的 m3e chip 展开后的菜单：关闭 / 开启 / 自检 / 检查更新 / 打开 Studio](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/chip-menu.png)
+![The m3e chip left of the composer with its menu open: off / on / self-check / check for updates / open Studio](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/chip-menu.png)
 
-菜单里除了两档开关，还有「自检」「检查更新」「打开 Studio」。chip 上的 `6/6` 是当前可见的工具数。
+Besides the two positions, the menu carries "self-check", "check for updates" and "open Studio". The `6/6` on the chip is the number of tools currently visible.
 
-`/m3e selfcheck` 会真的调一次 `list_components` 并报出阶段与耗时——比"工具好像没反应"有用。
-`/m3e update` 是**唯一**会联网的动作：显式触发，查 npmmirror、失败再查 npmjs，6 秒超时，只报告不安装。
-`/m3e studio` 与 chip 菜单里的「打开 Studio」是同一条路：先探活 `127.0.0.1:4317`，可达就开新标签页。
+`/m3e selfcheck` really calls `list_components` once and reports the phase and elapsed time — far more useful than "the tool seems dead".
+`/m3e update` is the **only** action that goes online: explicitly triggered, queries npmmirror then npmjs, 6-second timeout, reports only and installs nothing.
+`/m3e studio` and the chip's "open Studio" are the same path: probe `127.0.0.1:4317`, and if it answers, open a new tab.
 
-Studio **随包发**：插件里带了一份从 m3e-studio 裁出来的静态站（`studio/`，375 个文件 / 8.4 MB），装完插件就有，不用另外 clone 一个仓库。它会**跟着插件一起启动**（`studioAutostart`，默认开）：插件加载时先探活，没起就 spawn，DSH 关掉时收掉——所以重启电脑之后不用再手动 `npm run studio`。探活可达时不会起第二个（沿用已在跑的那个）。
+Studio **ships inside the package**: the plugin carries a static site cut from m3e-studio (`studio/`, 375 files / 8.4 MB), so installing the plugin is enough — no second clone. It **starts with the plugin** (`studioAutostart`, on by default): on load the plugin probes, spawns what is missing, and stops it when DSH shuts down — no manual `npm run studio` after a reboot. A server that already answers is adopted rather than duplicated.
 
-细节：
-- 目录优先级：`studioDir` 配置 → 包内 `studio/` → 插件旁边的 `m3e-studio`（开发态）。包内那份由 `host/studio-serve.mjs` 提供，另外两种走各自的 `dev/serve.mjs`
-- 想换回自己的 Studio 源码：在 `cordis.patch.yml` 里写 `studioDir: <目录>`，该目录必须含 `dev/serve.mjs`
-- 想让桥"只管跳转、不要替我起进程"：`studioAutostart: false`
-- 端口被别的程序占着：探活会看到它，桥不会去抢
-- 起不来时 chip 会红字说明原因（目录没找到 / 没有入口脚本 / 超时），`/m3e studio` 也给同一句话
-- 包内那份**没有「固化剪影」按钮**：它要写盘，而包目录可能只读。重新固化是开发态的事，结果随包发
-- 桥不代理 Studio、也不读它的源码
+Details:
+- Directory priority: the `studioDir` setting → the bundled `studio/` → a `m3e-studio` checkout beside the plugin (development). The bundled copy is served by `host/studio-serve.mjs`; the other two use their own `dev/serve.mjs`
+- To point at your own Studio source: set `studioDir: <directory>` in `cordis.patch.yml`; the directory must contain `dev/serve.mjs`
+- To let the bridge open the page without starting anything: `studioAutostart: false`
+- If the port is taken by something else: the probe sees it and the bridge does not fight for it
+- When it cannot start, the chip turns red and names the reason (directory missing / no entry script / timeout), and `/m3e studio` says the same sentence
+- The bundled copy **has no "bake silhouettes" button**: that writes to disk and the package directory may be read-only. Re-baking is a development-time job; the result ships with the package
+- The bridge never proxies Studio and never reads its source
 
-子进程意外死掉时，插件的 `autoReconnect`（默认开）会按 1s / 4s / 9s 重连，60 秒内最多 3 次；第 4 次停手并把原因写进状态。手动关掉会清空这个计数，不会把进程又拉起来。
+When the child process dies unexpectedly, `autoReconnect` (on by default) retries after 1s / 4s / 9s, at most three times within 60 seconds; the fourth time it gives up and records why. Switching off manually clears that counter and will not bring the process back.
 
-## 给了 brief 和没给 brief
+## With a brief and without one
 
-同一个提示词、同样只跑一轮，A 什么都不给，B 先在这份 Studio 里挑好设计语言、把 brief 一起喂进去。两边各拍三屏——资料库、正在播放、队列：
+Same prompt, same single round: A gets nothing extra, B first picks a design language in this Studio and feeds the brief along with the prompt. Three screens each — library, now playing, queue:
 
-![两行六屏手机音乐播放器：上面 A 由模型自己决定设计，下面 B 按 brief 实现；每行依次是资料库、正在播放、队列](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg?v=2)
+![Two rows of six phone music-player screens: A on top, designed by the model alone; B below, implemented from the brief; each row shows library, now playing and queue](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg?v=2)
 
-差别不只在配色。B 的正在播放多了音质标签、引言和底部操作条，封面是挑过的五边形剪影；队列面板带 `1/8` 进度环和三个排序按钮。A 的对应页面只有封面、进度条和一排控件，队列是一张列表。三屏之间 B 的形状、字体、层级出自同一套取值；A 的封面则各走各的渐变。
+The difference is not only colour. B's now-playing screen adds format chips, a pull quote and a bottom action bar, with a chosen pentagon silhouette for the cover; its queue panel carries a `1/8` progress ring and three sort buttons. A's equivalents are a cover, a progress bar and one row of controls, with a flat list for the queue. Across the three screens, B's shapes, type and hierarchy come from one set of values; A's covers each take their own gradient.
 
-## 开关状态
+## Switch state
 
-存在 `<DSH_HOME>/plugins-data/m3e/bridge.json`，重启后保持上次选择。
+Stored in `<DSH_HOME>/plugins-data/m3e/bridge.json` and restored on restart.
 
-## 开发
+## Development
 
 ```powershell
-npm install              # 首次 / 拉新代码之后：@m3e/mcp 是 dependency
-node tests/probe.mjs     # 不重启就验：起假 ctx、真跑一个 tools/call、再关再开
+npm install              # first time, or after pulling: @m3e/mcp is a dependency
+node tests/probe.mjs     # verify without restarting: fake ctx, one real tools/call, off, on again
 ```
 
-`tests/probe.mjs` 除了四条功能判据，还断言 CLI 走的是插件自带那份（`source=package`）——
-回落到全局就判失败，因为那意味着"装插件就自带了"这条没成立。
-另外它用 `tests/fixtures/fake-mcp.mjs` 注入四种故障：握手超时、`tools/list` 超时、`tools/call` 超时、
-启动即崩，确认失败会被如实报出来、工具面会回滚、进程不会漏。
+Besides the four functional checks, `tests/probe.mjs` asserts that the CLI in use is the bundled one (`source=package`) — falling back to the global copy fails the run, because that means the "installing the plugin brings its own" promise is broken.
+It also injects four faults through `tests/fixtures/fake-mcp.mjs`: handshake timeout, `tools/list` timeout, `tools/call` timeout and crash-on-start, confirming each failure is reported honestly, the tool surface rolls back and no process is leaked.
 
-细节和踩过的坑见 `AGENTS.md`。
+Constraints and the traps behind them live in `AGENTS.md`.
