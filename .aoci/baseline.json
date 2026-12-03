@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-01T12:07:30Z",
-  "updated_at": "2026-12-02T19:54:41Z",
+  "updated_at": "2026-12-03T04:46:15Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -29,9 +29,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "97a330b1b94f08e8b5d5ca9162e6c5ebf1a56e265792143d45c685f916f3b168",
-      "size": 6784,
-      "normalized_sha256": "97a330b1b94f08e8b5d5ca9162e6c5ebf1a56e265792143d45c685f916f3b168"
+      "sha256": "2dba056297f0c349285b91048409f0d53d4cba54d42f82dee8ffada16eb05ce1",
+      "size": 6783,
+      "normalized_sha256": "2dba056297f0c349285b91048409f0d53d4cba54d42f82dee8ffada16eb05ce1"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -101,21 +101,21 @@
     },
     "package-lock.json": {
       "role": "observe",
-      "sha256": "1ad029c6f52b6c3f0523371d94598b8be636a44e31208a87800b6c119337e95d",
+      "sha256": "ce26b172f2f96c78b656c3880c9bf9d4f4f57117c4cf4ec2dbaf7316c604bc27",
       "size": 49250,
-      "normalized_sha256": "1ad029c6f52b6c3f0523371d94598b8be636a44e31208a87800b6c119337e95d"
+      "normalized_sha256": "ce26b172f2f96c78b656c3880c9bf9d4f4f57117c4cf4ec2dbaf7316c604bc27"
     },
     "package.json": {
       "role": "index",
-      "sha256": "72a430beec25e16a33fb0d8d573373188848aedd2517087f29716a07f075b19c",
-      "size": 1778,
-      "normalized_sha256": "cf721fcc61f25338d7ff4d7d61b8681366cf5804a8ecf720d38baa031cba4df0"
+      "sha256": "b5058c453104a05f661b9daf4f7f99245d623da714ac3bb5f3dfefa6e06c1c5b",
+      "size": 1780,
+      "normalized_sha256": "18a9aed8ab6748394395a4aeeb4b5897a81323cb0190a50aafd3d506b6878fa7"
     },
     "scripts/vendor-studio.mjs": {
       "role": "index",
-      "sha256": "09cac359042c9dd01bd9f1128081f1033fd4dce5c6b379e93573cf8002fbbb20",
-      "size": 6389,
-      "normalized_sha256": "09cac359042c9dd01bd9f1128081f1033fd4dce5c6b379e93573cf8002fbbb20"
+      "sha256": "e7acebb01e79eafa91055026d5899f5cc522da3bbe0d4198c3547bb4e2c07dbc",
+      "size": 6830,
+      "normalized_sha256": "e7acebb01e79eafa91055026d5899f5cc522da3bbe0d4198c3547bb4e2c07dbc"
     },
     "tests/probe.mjs": {
       "role": "observe",

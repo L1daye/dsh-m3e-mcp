@@ -63,6 +63,9 @@ async function main() {
 
   let dirEntries = 0
   const skipped = []
+  // import map 里 `lit` 和 `lit/`、`lit-html` 和 `lit-html/` 这种成对写法会让同一个文件既走显式
+  // 条目又走前缀目录。按目标路径去重，否则打印出来的文件数和体积会比磁盘上的多（实测多算 9 个 / 0.09 MB）。
+  const written = new Set()
   for (const [spec, target] of Object.entries(imports)) {
     if (!target.startsWith('./node_modules/')) continue
     const relativePath = target.slice('./node_modules/'.length)
@@ -86,6 +89,8 @@ async function main() {
       for (const file of dirJs) {
         const rel = relative(from, file)
         const to = join(VENDOR, ...relativePath.split('/').filter(Boolean), rel)
+        if (written.has(to)) continue
+        written.add(to)
         await mkdir(dirname(to), { recursive: true })
         await copyFile(file, to)
         const size = (await readFile(to)).length
@@ -97,6 +102,8 @@ async function main() {
 
     const to = join(VENDOR, ...relativePath.split('/').filter(Boolean))
     try {
+      if (written.has(to)) { written.add(to); continue }
+      written.add(to)
       await mkdir(dirname(to), { recursive: true })
       await copyFile(from, to)
       const size = (await readFile(to)).length
