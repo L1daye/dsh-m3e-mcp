@@ -8,7 +8,7 @@
 
 | 档位 | 行为 |
 |---|---|
-| **开启** | spawn `node <@m3e/mcp>/dist/cli.js`，把它的工具注册成 `mcp__m3e__*` |
+| **开启** | 用 Host 自己的 `process.execPath` spawn `<@m3e/mcp>/dist/cli.js`（不走 PATH、不走 npx），把它的工具注册成 `mcp__m3e__*` |
 | **关闭** | 全部从注册表摘掉，子进程停掉 —— 0 工具、0 进程、0 上下文 |
 
 六个工具：`list_components` / `get_component` / `search_components` / `get_usage_example` / `get_react_wrapper` / `list_css_properties`。
@@ -40,7 +40,7 @@ npm i dsh-m3e-mcp
 
 > **国内网络**：`npm install` 这一步要从 npm 源拉 109 个包（约 59 MB），慢或不通时先把源换成国内镜像：
 > `npm config set registry https://registry.npmmirror.com`（或单次 `npm i --registry=https://registry.npmmirror.com`）。
-> 只有安装期需要网络：装完之后运行期不联网——插件只 spawn 本地 CLI，不访问 GitHub，也不访问任何 CDN。
+> 安装期需要网络；运行期只有你主动敲 `/m3e update` 或点「检查更新」才联网（先查 npmmirror，失败再查 npmjs）。其余路径全程离线——插件只 spawn 本地 CLI，不访问 GitHub，也不访问任何 CDN。
 
 CLI 按四条路找，顺序即优先级：
 
@@ -51,13 +51,13 @@ CLI 按四条路找，顺序即优先级：
 
 自带那份永远排在全局前面：跑哪一版由插件的 `package-lock.json` 决定，不被用户碰巧全局装了什么牵着走。
 全局那份不会消失，只是降级成兜底；两份同时存在时 `m3e_status` 会多一行 `also on disk（未使用）`，
-如果闲置那份反而更新，会在后面标一个 `（比在用的新）`。
+如果闲置那份反而更新，会在后面标一个 `（比在用的新）`。这两串是写死的输出，不随界面语言翻译。
 
 两道硬门槛：Host 的 Node 必须 >= 22，解析到的 `@m3e/mcp` 必须 >= 2.13.8。不满足时 `startClient` 直接拒绝并说明原因，
 `m3e_status` 里 `nodeSupported` / `cliOutdated` 会亮出来——不会让你对着一个起不来的进程猜。
 四者都不中时它会明说查过哪几处。
 
-代价：插件目录会多出约 59 MB（`@m3e/mcp` 拖着 `@m3e/web`、`@modelcontextprotocol/sdk`、`lit` 等 109 个包）。
+代价：插件目录会多出约 67 MB——59 MB 依赖（`@m3e/mcp` 拖着 `@m3e/web`、`@modelcontextprotocol/sdk`、`lit` 等 109 个包）加 8.4 MB 的 Studio。
 
 ## 三个入口
 
@@ -109,9 +109,12 @@ npm install              # 首次 / 拉新代码之后：@m3e/mcp 是 dependency
 node tests/probe.mjs     # 不重启就验：起假 ctx、真跑一个 tools/call、再关再开
 ```
 
-`tests/probe.mjs` 除了四条功能判据，还断言 CLI 走的是插件自带那份（`source=package`）——
-回落到全局就判失败，因为那意味着"装插件就自带了"这条没成立。
-另外它用 `tests/fixtures/fake-mcp.mjs` 注入四种故障：握手超时、`tools/list` 超时、`tools/call` 超时、
-启动即崩，确认失败会被如实报出来、工具面会回滚、进程不会漏。
+一共 36 条，分九组：版本比较 3、启动面 4、版本门槛 2、开关 4、`/m3e` 命令 5、错误注入 7、自动重连 2、Studio 自启 4、win32 存活判据 5。全绿 36 条且退出码 0 才算过；非 Windows 上最后两组打印 `[skip]`，少 7 条属于正常，不是回归。
 
-细节和踩过的坑见 `AGENTS.md`。
+其中两组值得单独知道：一条断言 CLI 走的是插件自带那份（`source=package`），回落到全局就判失败，因为那意味着"装插件就自带了"这条没成立；另一组用 `tests/fixtures/fake-mcp.mjs` 注入四种故障——握手超时、`tools/list` 超时、`tools/call` 超时、启动即崩——确认失败被如实报出、工具面回滚、进程不漏。
+
+细节和踩过的坑见 [AGENTS.md](AGENTS.md)。
+
+## License
+
+MIT，如 `package.json` 所声明。仓库里没有 LICENSE 文件。

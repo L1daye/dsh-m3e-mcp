@@ -8,7 +8,7 @@ Bridges the six tools of the official catalog server [`@m3e/mcp`](https://github
 
 | Position | Behaviour |
 |---|---|
-| **on** | spawns `node <@m3e/mcp>/dist/cli.js` and registers its tools as `mcp__m3e__*` |
+| **on** | spawns `<@m3e/mcp>/dist/cli.js` with the host's own `process.execPath` — no PATH lookup, no npx — and registers its tools as `mcp__m3e__*` |
 | **off** | unregisters all of them and stops the child process — 0 tools, 0 processes, 0 context |
 
 Six catalog tools: `list_components` / `get_component` / `search_components` / `get_usage_example` / `get_react_wrapper` / `list_css_properties`.
@@ -40,7 +40,7 @@ Installing from a tarball or the registry handles this for you.
 
 > **Slow registry**: `npm install` pulls 109 packages (about 59 MB) from npm. If that is slow or blocked, switch the registry first:
 > `npm config set registry https://registry.npmmirror.com` (or per-command: `npm i --registry=https://registry.npmmirror.com`).
-> Network access is needed at install time only. At runtime the plugin spawns a local CLI and touches nothing else — no GitHub, no CDN.
+> Network access is needed at install time, and at run time only when you ask for it: `/m3e update` or the chip's "check for updates" queries npmmirror, then npmjs. Every other path stays offline — the plugin spawns a local CLI and touches no GitHub, no CDN.
 
 The CLI is looked up along four paths, in priority order:
 
@@ -50,12 +50,12 @@ The CLI is looked up along four paths, in priority order:
 4. `npm_config_prefix` — for anyone who changed `--prefix`
 
 The bundled copy always outranks the global one: which version runs is decided by the plugin's own `package-lock.json`, not by whatever the user happens to have installed globally.
-The global copy is not removed, just demoted to a fallback; when both exist, `m3e_status` adds an `also on disk (unused)` line, and if that idle copy is actually newer it gets a `(newer than the active one)` marker.
+The global copy is not removed, just demoted to a fallback; when both exist, `m3e_status` adds an `also on disk（未使用）` line, and if that idle copy is actually newer it is tagged `（比在用的新）`. Those two strings are literal output and are not translated.
 
 Two hard gates: the host Node must be >= 22, and the resolved `@m3e/mcp` must be >= 2.13.8. When either fails, `startClient` refuses and says why, and `m3e_status` surfaces `nodeSupported` / `cliOutdated` — no guessing at a process that will not start.
 When none of the four paths hit, it lists which ones it checked.
 
-The cost: the plugin directory grows by about 59 MB (`@m3e/mcp` drags in `@m3e/web`, `@modelcontextprotocol/sdk`, `lit` and the rest of the 109 packages).
+The cost: the plugin directory grows by about 67 MB — 59 MB of dependencies (`@m3e/mcp` drags in `@m3e/web`, `@modelcontextprotocol/sdk`, `lit` and the rest of the 109 packages) plus the 8.4 MB Studio.
 
 ## Three entry points
 
@@ -107,7 +107,12 @@ npm install              # first time, or after pulling: @m3e/mcp is a dependenc
 node tests/probe.mjs     # verify without restarting: fake ctx, one real tools/call, off, on again
 ```
 
-Besides the four functional checks, `tests/probe.mjs` asserts that the CLI in use is the bundled one (`source=package`) — falling back to the global copy fails the run, because that means the "installing the plugin brings its own" promise is broken.
-It also injects four faults through `tests/fixtures/fake-mcp.mjs`: handshake timeout, `tools/list` timeout, `tools/call` timeout and crash-on-start, confirming each failure is reported honestly, the tool surface rolls back and no process is leaked.
+It is 36 checks in nine groups: 3 version comparisons, 4 on the start surface, 2 version gates, 4 on the switch, 5 on `/m3e` commands, 7 fault injections, 2 on auto-reconnect, 4 on Studio autostart and 5 win32 liveness checks. All 36 and exit code 0 is the pass bar; on a non-Windows host the last two groups print `[skip]`, so a shorter run there is expected, not a regression.
 
-Constraints and the traps behind them live in `AGENTS.md`.
+Two of those groups are worth knowing before you trust a green run. One asserts the CLI in use is the bundled copy (`source=package`) — falling back to the global one fails the run, because that means the "installing the plugin brings its own" promise is broken. Another injects four faults through `tests/fixtures/fake-mcp.mjs`: handshake timeout, `tools/list` timeout, `tools/call` timeout and crash-on-start, confirming each failure is reported honestly, the tool surface rolls back and no process is leaked.
+
+Constraints and the traps behind them live in [AGENTS.md](AGENTS.md).
+
+## License
+
+MIT, as declared in `package.json`. The repository has no LICENSE file.
