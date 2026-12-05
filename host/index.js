@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { createMcpClient } from './mcp-client.js'
+import { compareVersions, isNewerVersion, cliCandidates as cliCandidatesPure, resolveCli as resolveCliPure } from './cli-resolve.js'
 import { createHttpAuth, guarded, readJsonBody, sendJson } from './http-util.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -66,28 +67,8 @@ function resolveStudioDir(configured) {
   return { dir: null, source: 'none', entry: null }
 }
 
-function parseVersion(text) {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(text || '').trim())
-  if (!match) return null
-  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre: match[4] || '' }
-}
-
-// -1 / 0 / 1；同号时预发布版低于正式版。解析不了的一律当相等，不制造假告警。
-export function compareVersions(a, b) {
-  const left = parseVersion(a)
-  const right = parseVersion(b)
-  if (!left || !right) return 0
-  for (const key of ['major', 'minor', 'patch']) {
-    if (left[key] !== right[key]) return left[key] < right[key] ? -1 : 1
-  }
-  if (left.pre === right.pre) return 0
-  if (!left.pre) return 1
-  if (!right.pre) return -1
-  return left.pre < right.pre ? -1 : 1
-}
-
-// 两份同时存在时，谁更新要说得出来：自带那份被全局反超是"该升级依赖"的信号，不是静默用旧的。
-export const isNewerVersion = (candidate, than) => compareVersions(candidate, than) > 0
+// parseVersion / compareVersions / isNewerVersion 来自 ./cli-resolve.js（可单测，原 export 保留）。
+export { compareVersions, isNewerVersion } from './cli-resolve.js'
 
 /* 官方 CLI 装在哪：四条路，按顺序取第一条真实存在的文件。
      1. config.cli        显式配置，永远第一（配了就不许被别的路悄悄顶掉，路径错就报错）
@@ -104,22 +85,8 @@ export const isNewerVersion = (candidate, than) => compareVersions(candidate, th
    所以开发态要靠插件目录自己的 node_modules —— 在插件目录跑一次 npm install。 */
 const CLI_PKG_DIR = path.join('node_modules', '@m3e', 'mcp')
 
-function readJsonFile(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
-}
-
 function fileExists(file) {
   try { return fs.existsSync(file) } catch { return false }
-}
-
-// <...>/node_modules/@m3e/mcp → { file, version, exists }；bin 从包自己的清单读，不硬编码 dist/cli.js
-function cliFromPackageDir(dir) {
-  const meta = readJsonFile(path.join(dir, 'package.json'))
-  if (!meta) return null
-  const bin = meta.bin
-  const rel = typeof bin === 'string' ? bin : bin && typeof bin['m3e-mcp'] === 'string' ? bin['m3e-mcp'] : path.join('dist', 'cli.js')
-  const file = path.resolve(dir, rel)
-  return { file, version: typeof meta.version === 'string' ? meta.version : null, exists: fileExists(file) }
 }
 
 function packageDirFromRequire() {
@@ -141,44 +108,14 @@ function findUpPackageDir() {
   }
 }
 
-// config 指到的是 CLI 文件本身：dist/cli.js → 包根；指到别处也只是拿不到版本，不至于崩
-function cliVersionOf(file) {
-  const dir = path.dirname(path.resolve(file))
-  const meta = readJsonFile(path.join(dir, 'package.json')) || readJsonFile(path.join(path.dirname(dir), 'package.json')) || {}
-  return typeof meta.version === 'string' ? meta.version : null
+// CLI 四路解析的语义在 ./cli-resolve.js（纯逻辑，依赖注入，可单测）。
+// 这里只负责把它需要的外部世界喂进去：真实 fs、process.env、HOME、解析出来的 packageDir。
+const CLI_IO = { readFile: (file) => fs.readFileSync(file, 'utf8'), exists: (file) => fileExists(file) }
+function cliResolveInput(configured) {
+  return { configured, packageDir: packageDirFromRequire() || findUpPackageDir(), home: HOME, env: process.env, io: CLI_IO }
 }
-
-function cliCandidates(configured) {
-  const list = []
-  if (typeof configured === 'string' && configured.trim()) {
-    const file = configured.trim()
-    list.push({ source: 'config', file, version: cliVersionOf(file), exists: fileExists(file) })
-  }
-  const packageDir = packageDirFromRequire() || findUpPackageDir()
-  if (packageDir) list.push({ source: 'package', ...cliFromPackageDir(packageDir) })
-  const appData = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming')
-  const globalDir = path.join(appData, 'npm', CLI_PKG_DIR)
-  list.push({ source: 'global', ...(cliFromPackageDir(globalDir) || { file: path.join(globalDir, 'dist', 'cli.js'), version: null, exists: false }) })
-  if (process.env.npm_config_prefix) {
-    const prefixDir = path.join(process.env.npm_config_prefix, CLI_PKG_DIR)
-    list.push({ source: 'prefix', ...(cliFromPackageDir(prefixDir) || { file: path.join(prefixDir, 'dist', 'cli.js'), version: null, exists: false }) })
-  }
-  return list
-}
-
-function resolveCli(configured) {
-  const candidates = cliCandidates(configured)
-  const configuredEntry = candidates.find((entry) => entry.source === 'config')
-  const chosen = configuredEntry || candidates.find((entry) => entry.exists) || null
-  return {
-    file: chosen ? chosen.file : null,
-    source: chosen ? chosen.source : null,
-    version: chosen ? chosen.version : null,
-    missing: chosen ? !chosen.exists : false,
-    alternatives: candidates.filter((entry) => entry.exists && (!chosen || entry.file !== chosen.file)),
-    candidates,
-  }
-}
+const cliCandidates = (configured) => cliCandidatesPure(cliResolveInput(configured))
+const resolveCli = (configured) => resolveCliPure(cliResolveInput(configured))
 
 // ---- 开关状态 ---------------------------------------------------------------------------
 function readSurface() {

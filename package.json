@@ -1,6 +1,6 @@
 {
   "name": "dsh-m3e-mcp",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "type": "module",
   "description": "The official @m3e/mcp server bridged into DeepSeek Harness: its six catalog tools registered as mcp__m3e__*, plus a two-position switch (off / on) that unregisters every tool and stops the child process, so an unused MCP costs no context.",
   "license": "MIT",
@@ -37,6 +37,7 @@
   },
   "files": [
     "host/index.js",
+    "host/cli-resolve.js",
     "host/mcp-client.js",
     "host/http-util.js",
     "host/studio-serve.mjs",
@@ -48,13 +49,17 @@
     "icon.svg",
     "studio/",
     "tests/probe.mjs",
+    "tests/cli-resolve.test.mjs",
     "tests/fixtures/fake-mcp.mjs",
     "tests/reconnect.mjs",
-    "tests/fixtures/studio/dev/serve.mjs"
+    "tests/fixtures/studio/dev/serve.mjs",
+    "scripts/check-version.mjs"
   ],
   "scripts": {
     "vendor": "node scripts/vendor-studio.mjs",
-    "probe": "node tests/probe.mjs"
+    "probe": "node tests/probe.mjs",
+    "test": "node --test tests/cli-resolve.test.mjs",
+    "check-version": "node scripts/check-version.mjs"
   },
   "dsh": {
     "bundle": {

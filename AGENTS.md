@@ -17,8 +17,9 @@
 ## 结构
 
 ```
-host/index.js       桥本体：CLI 解析、surface 读写、工具注册/摘除、Studio 自启、/m3e/api/* 五条路由
-host/mcp-client.js  通用 stdio MCP 客户端（从 dsh-unslop 复制，只改了导出名与 clientInfo）
+host/index.js       桥本体：surface 读写、工具注册/摘除、Studio 自启、/m3e/api/* 五条路由（CLI 解析见 cli-resolve.js）
+host/cli-resolve.js CLI 四路解析的纯逻辑：parseVersion/compareVersions/isNewerVersion + cliCandidates/resolveCli（依赖注入，可单测）
+host/mcp-client.js  通用 stdio MCP 客户端：CLIENT_INFO 版本运行时读 package.json（单一真源）
 host/http-util.js   令牌鉴权 + 环回/Host 校验（同上复制，未改）
 host/studio-serve.mjs  包内 Studio 的只读静态服务器：同 argv 约定，但不实现 POST /bake
 client.js           输入框左侧那颗开关（关闭 / 开启），走 /m3e/api/surface
@@ -26,7 +27,9 @@ icon.svg            插件图标：24×24 透明底，造型取自 <m3e-switch>�
 icon-preview.html   图标的预览页（16/20/24/32/48/64，明暗两套，外加和 chip 的并排对照）；开发用，不打进包
 cordis.patch.yml    bundle patch，一行挂进 Harness；注释里列了十一个可调 knob（十个常用 + reconnectDelaysMs 只给测试用）
 dsh.plugin.json     插件清单：contributes.tools 两个 + contributes.mcp ["m3e"]
-tests/probe.mjs     不重启就能验的冒烟脚本（见下）
+tests/probe.mjs     不重启就能验的冒烟脚本（见下，37 项）
+tests/cli-resolve.test.mjs  host/cli-resolve.js 的单测：node --test（11 项，不起进程）
+scripts/check-version.mjs   发布前校验 package.json / dsh.plugin.json / CLIENT_INFO 版本一致（--fix 同步）
 tests/fixtures/fake-mcp.mjs  按模式装死的假 MCP server，只给错误注入用（hang-init / hang-list / hang-call / crash）
 tests/fixtures/studio/dev/serve.mjs  只回 200 的假 Studio，验"插件拉起/收起它"这个动作，不复制真站的渲染
 tests/reconnect.mjs 自动重连的独立验证进程（子进程归属清晰，探针读它的 JSON 结论）
@@ -133,7 +136,9 @@ npm pack --pack-destination dist        # 注意 files 白名单，别把 tests/
 
 - **不要在这层再包一层语义**（比如"帮我挑组件"）。官方工具就是编目，桥就该只做搬运。
 - **不要把开关做成三档以上**。用户明确要的是"要 / 不要"，多一档就多一份解释成本。
-- **不要在没有 `tests/probe.mjs` 通过的情况下说"改好了"**。它 20 秒跑完，能同时验证注册、调用、卸载三件事。
+- **不要在没有 `tests/probe.mjs` 通过的情况下说"改好了"**。它 20 秒跑完，能同时验证注册、调用、卸载三件事（37 项，含版本单一真源断言）。
+- **纯逻辑改动先跑 `npm test`**（`tests/cli-resolve.test.mjs` 11 项，<100ms）：改 CLI 解析/版本比较时它单点定位，不用等 20 秒 probe；两层都要绿。
+- **改版本号只改 `package.json`**，然后 `npm run check-version`：`dsh.plugin.json` 与 `CLIENT_INFO` 都从它派生，三处不一致会让 serverInfo 上报假版本。
 - **不要假设 `.mcp.json` 会生效**（见上面硬事实 1），这条已经浪费过一次时间。
 
 <!-- aoci:begin -->

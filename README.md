@@ -107,7 +107,9 @@ npm install              # first time, or after pulling: @m3e/mcp is a dependenc
 node tests/probe.mjs     # verify without restarting: fake ctx, one real tools/call, off, on again
 ```
 
-It is 36 checks in nine groups: 3 version comparisons, 4 on the start surface, 2 version gates, 4 on the switch, 5 on `/m3e` commands, 7 fault injections, 2 on auto-reconnect, 4 on Studio autostart and 5 win32 liveness checks. All 36 and exit code 0 is the pass bar; on a non-Windows host the last two groups print `[skip]`, so a shorter run there is expected, not a regression.
+It is 37 checks in nine groups: 3 version comparisons plus one on version single-source, 4 on the start surface, 2 version gates, 4 on the switch, 5 on `/m3e` commands, 7 fault injections, 2 on auto-reconnect, 4 on Studio autostart and 5 win32 liveness checks. All 37 and exit code 0 is the pass bar; on a non-Windows host the last two groups print `[skip]`, so a shorter run there is expected, not a regression.
+
+Pure logic — the four-way CLI resolution and the version comparison — has its own suite that needs no process: `node --test tests/cli-resolve.test.mjs` (11 checks, under 100ms). `node scripts/check-version.mjs` keeps `package.json`, `dsh.plugin.json` and the `clientInfo` the MCP server sees on one version; run it before publishing.
 
 Two of those groups are worth knowing before you trust a green run. One asserts the CLI in use is the bundled copy (`source=package`) — falling back to the global one fails the run, because that means the "installing the plugin brings its own" promise is broken. Another injects four faults through `tests/fixtures/fake-mcp.mjs`: handshake timeout, `tools/list` timeout, `tools/call` timeout and crash-on-start, confirming each failure is reported honestly, the tool surface rolls back and no process is leaked.
 

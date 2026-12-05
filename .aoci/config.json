@@ -276,6 +276,17 @@
         "created_by": "aoci-init",
         "order": 119,
         "enabled": true
+      },
+      {
+        "rule_id": "project-index-tests",
+        "action": "index",
+        "pattern": "tests/**",
+        "pattern_kind": "glob",
+        "reason": "tests/ is hand-written acceptance code shipped in the npm files whitelist: probe.mjs encodes the 36-check gate, reconnect.mjs the auto-reconnect proof, fake-mcp.mjs the error injection fixture. The bridge cannot be changed safely without it, so it belongs in system cognition rather than observe-only evidence.",
+        "source": "user",
+        "created_by": "human",
+        "order": 200,
+        "enabled": true
       }
     ]
   },

@@ -10,9 +10,20 @@
 // an error in the Host log names the plugin that actually produced it.
 
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const PROTOCOL_VERSION = '2025-06-18'
-const CLIENT_INFO = { name: 'dsh-m3e-mcp', version: '0.4.0' }
+// serverInfo 里上报的客户端版本必须与包清单一致，否则每次握手都在撒一个假版本。
+// 单一真源是 package.json：发布时只改那一处，这里跟着读。
+const CLIENT_VERSION = (() => {
+  try {
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json')
+    return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '0.0.0'
+  } catch { return '0.0.0' }
+})()
+const CLIENT_INFO = { name: 'dsh-m3e-mcp', version: CLIENT_VERSION }
 const INIT_TIMEOUT_MS = 20_000
 const LIST_TIMEOUT_MS = 30_000
 const DEFAULT_CALL_TIMEOUT_MS = 600_000

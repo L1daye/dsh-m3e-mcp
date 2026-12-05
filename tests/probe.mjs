@@ -51,6 +51,20 @@ check('版本比较：相等', compareVersions('2.13.8', '2.13.8') === 0, '2.13.
 check('版本比较：大小与预发布序', compareVersions('2.14.0', '2.13.8') === 1 && compareVersions('2.13.8', '2.14.0') === -1 && compareVersions('3.0.0-rc.1', '3.0.0') === -1, '2.14 > 2.13.8；rc < 正式版')
 check('版本比较：解析不了按相等（不造假告警）', compareVersions('not-a-version', '2.0.0') === 0, 'unparsable ==')
 
+// 版本单一真源：package.json / dsh.plugin.json / mcp-client 上报的 clientInfo 必须同一值。
+// 三处不一致时，"你跑的哪一版"无法回答；severInfo 上报的版本也会撒谎。
+{
+  const fs = await import('node:fs')
+  const pkgPath = fileURLToPath(new URL('../package.json', import.meta.url))
+  const pluginPath = fileURLToPath(new URL('../dsh.plugin.json', import.meta.url))
+  const clientSrc = fs.readFileSync(fileURLToPath(new URL('../host/mcp-client.js', import.meta.url)), 'utf8')
+  const pkgV = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version
+  const pluginV = JSON.parse(fs.readFileSync(pluginPath, 'utf8')).version
+  const readsPkg = /fs\.readFileSync\(pkgPath/.test(clientSrc) && /version\s*\|\|/.test(clientSrc)
+  const hardcoded = /version:\s*'\d+\.\d+\.\d+'/.test(clientSrc)
+  check('版本单一真源：package.json = dsh.plugin.json，且 client 从包清单读', pluginV === pkgV && readsPkg && !hardcoded, `pkg=${pkgV} plugin=${pluginV} readsPkg=${readsPkg} hardcoded=${hardcoded}`)
+}
+
 const registered = new Map()
 const commands = new Map()
 const ctx = {

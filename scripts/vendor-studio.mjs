@@ -27,6 +27,10 @@ const STUDIO_FILES = [
   'manifest.json', 'shapes.json', 'tokens.json',
   'package.json', 'package-lock.json',
 ]
+// app.js 自己的模块（纯函数层）。它不是 import map 的目标，所以上面那张表必须显式带上，
+// 否则打包版 app.js 去 import './lib/pure.js' 会 404 —— 整页停在 booting，看起来像白屏。
+const STUDIO_DIRS = ['lib']
+
 
 const IMPORT_MAP = /<script type="importmap">([\s\S]*?)<\/script>/
 
@@ -63,6 +67,21 @@ async function main() {
     const size = (await readFile(from)).length
     bytes += size; files += 1
     copied.push([name, size])
+  }
+
+  // 显式带走 app.js 自己的模块目录（当前只有 lib/）。用 walkFiles 保证子目录也带上。
+  for (const dir of STUDIO_DIRS) {
+    const from = join(SRC, dir)
+    const leaves = await walkFiles(from, () => true)
+    for (const file of leaves) {
+      const rel = relative(from, file)
+      const to = join(OUT, dir, rel)
+      await mkdir(dirname(to), { recursive: true })
+      await copyFile(file, to)
+      const size = (await readFile(to)).length
+      bytes += size; files += 1
+      copied.push([dir + '/' + rel.replace(/\\/g, '/'), size])
+    }
   }
 
   let dirEntries = 0
