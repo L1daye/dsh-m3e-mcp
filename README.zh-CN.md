@@ -104,16 +104,7 @@ Studio **随包发**：插件里带了一份从 m3e-studio 裁出来的静态站
 
 ## 开发
 
-```powershell
-npm install              # 首次 / 拉新代码之后：@m3e/mcp 是 dependency
-node tests/probe.mjs     # 不重启就验：起假 ctx、真跑一个 tools/call、再关再开
-```
-
-一共 36 条，分九组：版本比较 3、启动面 4、版本门槛 2、开关 4、`/m3e` 命令 5、错误注入 7、自动重连 2、Studio 自启 4、win32 存活判据 5。全绿 36 条且退出码 0 才算过；非 Windows 上最后两组打印 `[skip]`，少 7 条属于正常，不是回归。
-
-其中两组值得单独知道：一条断言 CLI 走的是插件自带那份（`source=package`），回落到全局就判失败，因为那意味着"装插件就自带了"这条没成立；另一组用 `tests/fixtures/fake-mcp.mjs` 注入四种故障——握手超时、`tools/list` 超时、`tools/call` 超时、启动即崩——确认失败被如实报出、工具面回滚、进程不漏。
-
-细节和踩过的坑见 [AGENTS.md](AGENTS.md)。
+架构说明、开发环境与发布检查见 [AGENTS.md](https://github.com/L1daye/dsh-m3e-mcp/blob/main/AGENTS.md)。
 
 ## License
 
