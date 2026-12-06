@@ -15,9 +15,16 @@
 //   6. 接着点"开启" → 真的重启出新进程，6 个工具回来
 //   7. 并发两次"开启" → 只起一个子进程；一次"关闭"收干净，不留孤儿
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply, compareVersions } from '../host/index.js'
+
+// Keep probe-generated session records out of the user's real plugins-data.
+const PROBE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-m3e-probe-'))
+process.env.DSH_HOME = PROBE_HOME
+process.on('exit', () => { try { fs.rmSync(PROBE_HOME, { recursive: true, force: true }) } catch { /* best effort */ } })
+const { apply, compareVersions } = await import('../host/index.js')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const checks = []
@@ -66,24 +73,36 @@ check('版本比较：解析不了按相等（不造假告警）', compareVersio
 }
 
 const registered = new Map()
+const registrationOptions = new Map()
 const commands = new Map()
+const probeAgent = { id: 'probe-session-1' }
+const otherAgent = { id: 'probe-session-2' }
 const ctx = {
-  tools: { register: (def) => { registered.set(def.name, def); return () => registered.delete(def.name) } },
+  tools: { register: (def, options = {}) => { registered.set(def.name, def); registrationOptions.set(def.name, options); return () => registered.delete(def.name) } },
   effect: (fn) => { const d = fn(); return () => { if (typeof d === 'function') d() } },
   commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
   inject: (_names, cb) => { try { cb(ctx) } catch { /* 没有 web 服务就跳过路由 */ } },
 }
 
 apply(ctx, { autoReconnect: false, studioAutostart: false })
-const ready = await waitFor(() => registered.size === 8)
+const surf = registered.get('m3e_surface')
+if (!surf) {
+  check('m3e_surface 已注册', false, '没拿到这个工具')
+  process.exit(1)
+}
+await surf.execute({ surface: 'on' }, { agent: probeAgent })
+const ready = await waitFor(() => registered.size === 8, 30_000)
 const tools = [...registered.keys()]
 const mcpTools = tools.filter((name) => name.startsWith('mcp__m3e__'))
 console.log('注册的工具:', tools.join(', ') || '(无)')
-check('注册 8 个工具（2 自有 + 6 MCP）', tools.length === 8 && mcpTools.length === 6, `${tools.length} 个，其中 MCP ${mcpTools.length}${ready ? '' : '，等待超时'}`)
+const gateOf = (name, agent) => registrationOptions.get(name)?.when({ agent }) === true
+const sessionGate = gateOf('m3e_status', probeAgent) && !gateOf('m3e_status', otherAgent)
+  && gateOf('mcp__m3e__list_components', probeAgent) && !gateOf('mcp__m3e__list_components', otherAgent)
+check('注册 8 个工具（2 自有 + 6 MCP，且只在开启会话可见）', tools.length === 8 && mcpTools.length === 6 && sessionGate, `${tools.length} 个，其中 MCP ${mcpTools.length}${ready ? '' : '，等待超时'} sessionGate=${sessionGate}`)
 
 const list = registered.get('mcp__m3e__list_components')
 if (list) {
-  const out = await list.execute({}, {})
+  const out = await list.execute({}, { agent: probeAgent })
   const text = (out?.content || []).map((b) => b.text).join('\n')
   console.log('list_components 前 160 字:', text.slice(0, 160).replace(/\n/g, ' | '))
   check('list_components 有输出', text.length > 0, `${text.length} 字`)
@@ -94,7 +113,7 @@ if (list) {
 let s = null
 const status = registered.get('m3e_status')
 if (status) {
-  s = await status.execute({}, {})
+  s = await status.execute({}, { agent: probeAgent })
   console.log('m3e_status:', JSON.stringify({
     cli: s.cli, source: s.cliSource, version: s.cliVersion,
     running: s.mcp.running, visible: s.mcp.visible, total: s.mcp.total, server: s.mcp.serverVersion,
@@ -110,14 +129,14 @@ if (status) {
   check('m3e_status 已注册', false, '没拿到这个工具')
 }
 
-const surf = registered.get('m3e_surface')
 if (surf) {
-  const off = await surf.execute({ surface: 'off' }, {})
-  console.log('关掉后:', JSON.stringify({ surface: off.surface, visible: off.visible, running: off.running }), '| 工具数:', registered.size)
-  check('关掉后：0 工具 + 进程停', off.visible === 0 && off.running === false && registered.size === 2, `visible=${off.visible} running=${off.running} 注册表=${registered.size}`)
-  const on = await surf.execute({ surface: 'on' }, {})
-  console.log('再打开:', JSON.stringify({ surface: on.surface, visible: on.visible, running: on.running }), '| 工具数:', registered.size)
-  check('再打开：6 个回来', on.visible === 6 && on.running === true && registered.size === 8, `visible=${on.visible} running=${on.running} 注册表=${registered.size}`)
+  const off = await surf.execute({ surface: 'off' }, { agent: probeAgent })
+  console.log('关掉后:', JSON.stringify({ surface: off.surface, visible: off.mcpTools?.visible, running: off.mcpTools?.running }), '| 工具数:', registered.size)
+  check('关掉后：0 工具 + 进程停，本会话再不可见', off.mcpTools?.visible === 0 && off.mcpTools?.running === false && registered.size === 2
+    && registrationOptions.get('m3e_status')?.when({ agent: probeAgent }) === false, `visible=${off.mcpTools?.visible} running=${off.mcpTools?.running} 注册表=${registered.size}`)
+  const on = await surf.execute({ surface: 'on' }, { agent: probeAgent })
+  console.log('再打开:', JSON.stringify({ surface: on.surface, visible: on.mcpTools?.visible, running: on.mcpTools?.running }), '| 工具数:', registered.size)
+  check('再打开：6 个回来', on.mcpTools?.visible === 6 && on.mcpTools?.running === true && registered.size === 8, `visible=${on.mcpTools?.visible} running=${on.mcpTools?.running} 注册表=${registered.size}`)
   const rendered = surf.output.render({}, on)[0].text
   check('m3e_surface 渲染带上计数（不再只显示一截）', /6\/6 tools/.test(rendered), rendered)
 } else {
@@ -127,16 +146,16 @@ if (surf) {
 // ---- /m3e 命令：没有 chip 的场景（headless、键盘党） ----
 const command = commands.get('m3e')
 if (command) {
-  const st = await command.handler({ rawInput: 'status' })
+  const st = await command.handler({ rawInput: 'status', agent: probeAgent })
   check('/m3e status 报 running 与版本', st.kind === 'success' && /running/.test(st.text) && /2\.13/.test(st.text), st.text.slice(0, 72))
-  const sc = await command.handler({ rawInput: 'selfcheck' })
+  const sc = await command.handler({ rawInput: 'selfcheck', agent: probeAgent })
   check('/m3e selfcheck 真调了一次工具', sc.kind === 'success' && /ok/.test(sc.text), sc.text.slice(0, 76))
-  const offText = await command.handler({ rawInput: 'off' })
-  const onText = await command.handler({ rawInput: 'on' })
+  const offText = await command.handler({ rawInput: 'off', agent: probeAgent })
+  const onText = await command.handler({ rawInput: 'on', agent: probeAgent })
   check('/m3e off 与 on 都生效', /stopped/.test(offText.text) && /running/.test(onText.text), `${offText.text.slice(0, 26)} → ${onText.text.slice(0, 26)}`)
-  const studio = await command.handler({ rawInput: 'studio' })
+  const studio = await command.handler({ rawInput: 'studio', agent: probeAgent })
   check('/m3e studio 给得出地址或明确说不可达', /m3e studio:/.test(studio.text) && /http:\/\//.test(studio.text), studio.text.slice(0, 76))
-  const bad = await command.handler({ rawInput: 'nope' })
+  const bad = await command.handler({ rawInput: 'nope', agent: probeAgent })
   check('/m3e 非法参数给用法提示', bad.kind === 'error' && /Usage/.test(bad.text), bad.text.slice(0, 40))
 } else {
   check('/m3e 命令已注册', false, '没拿到 m3e 命令')
@@ -148,23 +167,27 @@ if (surf && status && process.platform === 'win32') {
   if (pid) {
     execFileSync('taskkill', ['/PID', String(pid), '/F'], { stdio: 'ignore' })
     await sleep(700)
-    const dead = await status.execute({}, {})
+    const dead = await status.execute({}, { agent: probeAgent })
     check('子进程被杀后 status 不再自欺', dead.mcp.running === false, `running=${dead.mcp.running} lastError=${String(dead.mcp.lastError || '').slice(0, 60)}`)
     check('子进程被杀后工具面归零', registered.size === 2, `注册表=${registered.size}`)
-    const revived = await surf.execute({ surface: 'on' }, {})
+    const revived = await surf.execute({ surface: 'on' }, { agent: probeAgent })
     await sleep(400)
     const kids = childCount()
-    check('再点开启：真的重启', revived.running === true && revived.visible === 6 && (kids === null || kids === 1), `visible=${revived.visible} 子进程=${kids}`)
+    check('再点开启：真的重启', revived.mcpTools?.running === true && revived.mcpTools?.visible === 6 && (kids === null || kids === 1), `visible=${revived.mcpTools?.visible} 子进程=${kids}`)
   } else {
     check('取到子进程 pid（存活判据前置）', false, '没找到子进程') 
   }
 
-  await surf.execute({ surface: 'off' }, {})
-  const [x, y] = await Promise.all([surf.execute({ surface: 'on' }, {}), surf.execute({ surface: 'on' }, {})])
+  await surf.execute({ surface: 'off' }, { agent: probeAgent })
+  const [x, y] = await Promise.all([
+    surf.execute({ surface: 'on' }, { agent: probeAgent }),
+    surf.execute({ surface: 'on' }, { agent: otherAgent }),
+  ])
   await sleep(600)
   const raced = childCount()
-  check('并发两次开启只起一个进程', raced === null || raced === 1, `子进程=${raced} a=${x.running} b=${y.running}`)
-  await surf.execute({ surface: 'off' }, {})
+  check('并发两个会话开启只起一个进程', raced === null || raced === 1, `子进程=${raced} a=${x.mcpTools?.running} b=${y.mcpTools?.running}`)
+  await surf.execute({ surface: 'off' }, { agent: probeAgent })
+  await surf.execute({ surface: 'off' }, { agent: otherAgent })
   await sleep(600)
   const leftover = childCount()
   check('关闭后不留孤儿进程', leftover === null || leftover === 0, `子进程=${leftover}`)
@@ -172,9 +195,9 @@ if (surf && status && process.platform === 'win32') {
   console.log('[skip] 存活判据需要 win32 的进程计数；在 ' + process.platform + ' 上跳过')
 }
 
-// 收尾：把开关留在 on（用户默认态），并确认工具面完整
-const final = surf ? await surf.execute({ surface: 'on' }, {}) : null
-check('收尾：开关停在 on 且 6 工具在位', final !== null && final.running === true && final.visible === 6 && registered.size === 8, final ? `visible=${final.visible} 注册表=${registered.size}` : '没有 surf')
+// 收尾：把本探针会话的开关留在 on，并确认工具面完整
+const final = surf ? await surf.execute({ surface: 'on' }, { agent: probeAgent }) : null
+check('收尾：开关停在 on 且 6 工具在位', final !== null && final.mcpTools?.running === true && final.mcpTools?.visible === 6 && registered.size === 8, final ? `visible=${final.mcpTools?.visible} 注册表=${registered.size}` : '没有 surf')
 
 // ---- 错误注入：tests/fixtures/fake-mcp.mjs 按模式装死，验三条超时 + 一次启动即崩 ----
 // 这一组刻意用独立的假 ctx，不碰上面那个真实例；fixture 的进程数只数命令行含 fake-mcp 的。
@@ -196,19 +219,22 @@ const countFixture = () => {
 const runFake = (mode) => {
   process.env.FAKE_MCP_MODE = mode
   const instance = makeInstance()
+  const agent = { id: `probe-fake-${mode}` }
   apply(instance.fake, { cli: FIXTURE, initTimeoutMs: 700, listTimeoutMs: 700, callTimeoutMs: 700 })
-  return instance
+  const surface = instance.map.get('m3e_surface')
+  if (surface) surface.execute({ surface: 'on' }, { agent }).catch(() => {})
+  return { ...instance, agent }
 }
 
 const t1 = runFake('hang-init')
 await sleep(1700)
-const t1Status = await t1.map.get('m3e_status').execute({}, {})
+const t1Status = await t1.map.get('m3e_status').execute({}, { agent: t1.agent })
 check('握手超时：不进 running，lastError 指向 initialize', t1Status.mcp.running === false && /initialize timed out/.test(String(t1Status.mcp.lastError)), `running=${t1Status.mcp.running} lastError=${String(t1Status.mcp.lastError).slice(0, 56)}`)
 check('握手超时：子进程被收掉，不留半开', (countFixture() ?? 0) === 0, `fixture 子进程=${countFixture()}`)
 
 const t2 = runFake('hang-list')
 await sleep(1700)
-const t2Status = await t2.map.get('m3e_status').execute({}, {})
+const t2Status = await t2.map.get('m3e_status').execute({}, { agent: t2.agent })
 check('tools/list 超时：不进 running，lastError 指向 tools/list', t2Status.mcp.running === false && /tools\/list timed out/.test(String(t2Status.mcp.lastError)), `running=${t2Status.mcp.running} lastError=${String(t2Status.mcp.lastError).slice(0, 56)}`)
 check('tools/list 超时：工具面回滚（只剩 2 个自有工具）', t2.map.size === 2, `注册表=${t2.map.size}`)
 
@@ -216,14 +242,14 @@ const t3 = runFake('hang-call')
 await sleep(1300)
 const ping = t3.map.get('mcp__m3e__ping')
 let callError = null
-if (ping) { try { await ping.execute({}, {}) } catch (error) { callError = String(error?.message || error) } }
+if (ping) { try { await ping.execute({}, { agent: t3.agent }) } catch (error) { callError = String(error?.message || error) } }
 check('tools/call 超时：报超时而不是挂死', ping !== undefined && /tools\/call timed out/.test(String(callError)), callError ? callError.slice(0, 56) : '没有注册到 ping 工具')
-const t3Status = await t3.map.get('m3e_status').execute({}, {})
+const t3Status = await t3.map.get('m3e_status').execute({}, { agent: t3.agent })
 check('tools/call 超时：server 仍算活着（不误杀）', t3Status.mcp.running === true && t3Status.mcp.visible === 1, `running=${t3Status.mcp.running} visible=${t3Status.mcp.visible}`)
 
 const t4 = runFake('crash')
 await sleep(1300)
-const t4Status = await t4.map.get('m3e_status').execute({}, {})
+const t4Status = await t4.map.get('m3e_status').execute({}, { agent: t4.agent })
 check('进程立刻退出：not running，lastError 带上退出码', t4Status.mcp.running === false && /exited \(code 3/.test(String(t4Status.mcp.lastError)), `lastError=${String(t4Status.mcp.lastError).slice(0, 56)}`)
 delete process.env.FAKE_MCP_MODE
 

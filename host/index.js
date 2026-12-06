@@ -4,10 +4,10 @@
 // 现有每个 mcp__* 工具都是某个插件自己 spawn 子进程换来的（见 dsh-aoci / dsh-unslop）。
 // 所以这里做三件事：
 //   1. 用 process.execPath 起 `@m3e/mcp` 的 stdio 进程（不需要 npx，不依赖 PATH）
-//   2. 把它列出的工具注册成 mcp__m3e__<tool>
-//   3. 两档开关（关闭 / 开启）：关闭时连进程都不留，工具全部从注册表摘掉——省上下文也省内存
+//   2. 把它列出的工具按会话注册成 mcp__m3e__<tool>：只有当前会话开启时才对该会话可见
+//   3. 两档开关（关闭 / 开启）：关闭时该会话一个工具都不注册；没有会话开启时连 MCP 子进程都不留
 //
-// 状态落在 <DSH_HOME>/plugins-data/m3e/bridge.json，重启后保持上次的选择。
+// 状态落在 <DSH_HOME>/plugins-data/m3e/sessions.json，每个 Session 一条记录，重启后保持。
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,6 +16,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { createMcpClient } from './mcp-client.js'
 import { compareVersions, isNewerVersion, cliCandidates as cliCandidatesPure, resolveCli as resolveCliPure } from './cli-resolve.js'
+import { GLOBAL_SESSION, normalizeSessionState, readSessionSurface, writeSessionSurface, isSessionEnabled } from './session-state.js'
 import { createHttpAuth, guarded, readJsonBody, sendJson } from './http-util.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -27,7 +28,7 @@ const DSH_HOME = process.env.DSH_HOME && process.env.DSH_HOME.trim()
   ? path.resolve(process.env.DSH_HOME.trim())
   : path.join(HOME, '.dsh')
 const INSTALL_ROOT = path.join(DSH_HOME, 'plugins-data', 'm3e')
-const BRIDGE_FILE = path.join(INSTALL_ROOT, 'bridge.json')
+const SESSIONS_FILE = path.join(INSTALL_ROOT, 'sessions.json')
 const TOKEN_FILE = path.join(INSTALL_ROOT, 'http.token')
 
 const SERVER_NAME = 'm3e'
@@ -117,22 +118,23 @@ function cliResolveInput(configured) {
 const cliCandidates = (configured) => cliCandidatesPure(cliResolveInput(configured))
 const resolveCli = (configured) => resolveCliPure(cliResolveInput(configured))
 
-// ---- 开关状态 ---------------------------------------------------------------------------
-function readSurface() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(BRIDGE_FILE, 'utf8'))
-    const name = raw && raw.surface === 'off' ? 'off' : 'on'
-    return { surface: name, enabled: SURFACES[name].enabled, updatedAt: raw && raw.updatedAt ? raw.updatedAt : null }
-  } catch {
-    return { surface: 'on', enabled: true, updatedAt: null }
-  }
+// ---- 会话开关状态 -----------------------------------------------------------------------
+const readJsonFile = (file, fallback) => {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback }
 }
-
-function writeSurface(name) {
-  const next = Object.prototype.hasOwnProperty.call(SURFACES, name) ? name : 'on'
+const sessionState = normalizeSessionState(readJsonFile(SESSIONS_FILE, {}))
+function persistSessionState() {
   fs.mkdirSync(INSTALL_ROOT, { recursive: true })
-  fs.writeFileSync(BRIDGE_FILE, `${JSON.stringify({ surface: next, updatedAt: new Date().toISOString() }, null, 2)}\n`)
-  return readSurface()
+  fs.writeFileSync(SESSIONS_FILE, `${JSON.stringify(sessionState, null, 2)}\n`)
+}
+function readSurface(sessionId = GLOBAL_SESSION) {
+  return readSessionSurface(sessionState, sessionId)
+}
+function writeSurface(sessionId, name) {
+  const next = name === 'on' ? 'on' : 'off'
+  const record = writeSessionSurface(sessionState, sessionId, next)
+  persistSessionState()
+  return record
 }
 
 // ---- 工具 -------------------------------------------------------------------------------
@@ -142,7 +144,7 @@ function statusTool(hooks) {
   return {
     name: 'm3e_status',
     description:
-      'Report the m3e bridge: where the official @m3e/mcp CLI was found, whether its server process is running, how many tools it serves on the current surface, and the switch position. Read-only.',
+      'Report the m3e bridge for the current conversation: where the official @m3e/mcp CLI was found, whether its server process is running, how many tools it serves on the current surface, and this conversation\'s switch position. Read-only.',
     parameters: { type: 'object', properties: {} },
     output: {
       schema: { type: 'object' },
@@ -152,11 +154,11 @@ function statusTool(hooks) {
           ? `  cli: ${v.cli}${v.cliVersion ? ` (v${v.cliVersion})` : ''}${source ? ` — ${source}` : ''}${v.cliMissing ? '  ← 这个路径不存在' : ''}`
           : '  cli: NOT FOUND — 在插件目录 npm install（@m3e/mcp 是它的 dependency），或 npm i -g @m3e/mcp'
         const lines = [
-          `m3e: ${v.mcp.running ? 'running' : 'not running'} — ${v.mcp.visible}/${v.mcp.total} tools on surface "${v.surface}"${v.mcp.serverVersion ? ` (server ${v.mcp.serverVersion})` : ''}`,
+          `m3e: ${v.mcp.running ? 'running' : 'not running'} — ${v.mcp.visible}/${v.mcp.total} tools on surface "${v.surface}" (session ${v.sessionId})${v.mcp.serverVersion ? ` (server ${v.mcp.serverVersion})` : ''}`,
           cliLine,
           `  node: ${v.node}`,
           `  package: ${v.packageDir}`,
-          `  bridge: ${v.bridge}`,
+          `  sessions: ${v.sessionsFile}`,
         ]
         if (v.cliAlternatives && v.cliAlternatives.length > 0) {
           lines.push(`  also on disk（未使用）: ${v.cliAlternatives.map((a) => `${a.source}${a.version ? `@${a.version}` : ''}${a.newer ? '（比在用的新）' : ''} ${a.file}`).join('; ')}`)
@@ -164,11 +166,11 @@ function statusTool(hooks) {
         if (v.cliOutdated) lines.push(`  warning: @m3e/mcp ${v.cliVersion || '?'} 低于这个桥要求的 ${v.minCliVersion}，不会启动`)
         if (v.nodeSupported === false) lines.push(`  warning: @m3e/mcp 需要 Node >= 22，当前 Host 是 ${v.node}`)
         if (v.mcp.lastError) lines.push(`  last error: ${v.mcp.lastError}`)
-        if (v.surface === 'off') lines.push('  note: surface 是关的，mcp__m3e__* 全部未注册。要用来 m3e_surface {surface:"on"}。')
+        if (v.surface === 'off') lines.push('  note: surface 在本会话是关的，mcp__m3e__* 不会出现在本会话。要用请在输入框左侧的 m3e 开关里开启，或运行 /m3e on。')
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
-    async execute() { return hooks.statusReport() },
+    async execute(_args, exec) { return hooks.statusReport(exec && exec.agent ? exec.agent.id : GLOBAL_SESSION) },
   }
 }
 
@@ -176,7 +178,7 @@ function surfaceTool(hooks) {
   return {
     name: 'm3e_surface',
     description:
-      'Read or switch the m3e tool surface. "off" unregisters every mcp__m3e__* tool and stops the server process (nothing left in context); "on" starts it and registers the tools. Leave surface out to read the current position. Switching is immediate — no restart.',
+      'Read or switch the m3e tool surface for the current conversation only. "off" removes every mcp__m3e__* tool from this session (the server stops when no other session is on); "on" starts it and makes the tools visible in this session. Leave surface out to read the current position. Other sessions are unaffected. Switching is immediate — no restart.',
     parameters: {
       type: 'object',
       properties: {
@@ -193,14 +195,13 @@ function surfaceTool(hooks) {
         return [{ type: 'text', text: `m3e surface: ${v.surface}${tools}${err}` }]
       },
     },
-    async execute(args) {
+    async execute(args, exec) {
+      const sessionId = exec && exec.agent && exec.agent.id ? exec.agent.id : GLOBAL_SESSION
       const wanted = args && typeof args.surface === 'string' ? args.surface : null
-      if (wanted) {
-        if (!Object.prototype.hasOwnProperty.call(SURFACES, wanted)) throw new Error(`unknown surface "${wanted}"; use one of ${SURFACE_ORDER.join(', ')}`)
-        writeSurface(wanted)
+      if (wanted && !Object.prototype.hasOwnProperty.call(SURFACES, wanted)) {
+        throw new Error(`unknown surface "${wanted}"; use one of ${SURFACE_ORDER.join(', ')}`)
       }
-      const applied = await hooks.applySurface()
-      return { ...readSurface(), ...applied }
+      return hooks.setSurface(sessionId, wanted)
     },
   }
 }
@@ -222,7 +223,6 @@ export function apply(ctx, config) {
     initTimeoutMs: Number.isFinite(raw.initTimeoutMs) ? Math.max(100, Math.trunc(raw.initTimeoutMs)) : 20_000,
     listTimeoutMs: Number.isFinite(raw.listTimeoutMs) ? Math.max(100, Math.trunc(raw.listTimeoutMs)) : 30_000,
     callTimeoutMs: Number.isFinite(raw.callTimeoutMs) ? Math.max(1000, Math.trunc(raw.callTimeoutMs)) : 120_000,
-    startOnBoot: raw.startOnBoot !== false,
     // 子进程意外死掉后自动重启；60 秒窗口内最多补 3 次，越界就停手并在状态里说清楚。
     autoReconnect: raw.autoReconnect !== false,
     // Studio 是独立静态站，桥只负责跳转；默认端口与 m3e-studio 的 npm run studio 对齐。
@@ -243,6 +243,7 @@ export function apply(ctx, config) {
   const runtime = {
     client: null, tools: [], disposers: new Map(), total: 0, visible: 0, lastError: null, serverVersion: null,
     reconnectTimer: null, crashTimes: [], restarts: 0, reconnecting: false, disposed: false,
+    liveSessions: new Set(),
     studio: null, studioStarting: null, studioError: null,
   }
 
@@ -289,16 +290,24 @@ export function apply(ctx, config) {
         },
       },
       async execute(args, exec) {
+        const sessionId = exec && exec.agent && exec.agent.id ? exec.agent.id : GLOBAL_SESSION
+        if (!isSessionEnabled(sessionState, sessionId)) throw new Error('the m3e surface is off in this session; enable it with the composer m3e switch or /m3e on')
         const client = runtime.client
-        if (!client) throw new Error('the m3e MCP server is not running: surface is off, or it failed to start. Call m3e_status, then m3e_surface {surface:"on"}.')
+        if (!client) throw new Error('the m3e MCP server is not running: surface is off, or it failed to start. Call m3e_status for the last error.')
         return client.callTool(tool.name, args && typeof args === 'object' ? args : {}, { signal: exec?.signal, timeoutMs: settings.callTimeoutMs })
       },
     }
   }
 
   const registryCounts = () => ({ total: runtime.total, visible: runtime.visible, running: clientAlive() })
+  const sessionCounts = (sessionId) => ({
+    total: runtime.total,
+    visible: isSessionEnabled(sessionState, sessionId) ? runtime.visible : 0,
+    running: clientAlive(),
+  })
+  const anyLiveSessionEnabled = () => [...runtime.liveSessions].some((id) => isSessionEnabled(sessionState, id))
 
-  const statusReport = async () => ({
+  const statusReport = async (sessionId = GLOBAL_SESSION) => ({
     node: process.version,
     cli: settings.cli,
     cliSource: settings.cliSource,
@@ -309,13 +318,14 @@ export function apply(ctx, config) {
     nodeSupported: settings.nodeSupported,
     cliAlternatives: settings.cliAlternatives.map((a) => ({ source: a.source, file: a.file, version: a.version, newer: isNewerVersion(a.version, settings.cliVersion) })),
     packageDir: PACKAGE_DIR,
-    bridge: BRIDGE_FILE,
-    surface: readSurface().surface,
+    sessionsFile: SESSIONS_FILE,
+    sessionId,
+    surface: readSurface(sessionId).surface,
     mcp: {
       serverName: SERVER_NAME,
       toolPrefix: TOOL_PREFIX,
       running: clientAlive(),
-      visible: runtime.visible,
+      visible: sessionCounts(sessionId).visible,
       total: runtime.total,
       serverVersion: runtime.serverVersion,
       lastError: runtime.lastError,
@@ -338,8 +348,12 @@ export function apply(ctx, config) {
     disposeMcpTools()
     let visible = 0
     for (const tool of runtime.tools) {
-      try { runtime.disposers.set(tool.name, ctx.tools.register(mcpDefinition(tool))); visible += 1 }
-      catch (error) { console.error(`[dsh-m3e-mcp] cannot register ${TOOL_PREFIX}${tool.name}: ${String(error?.message || error)}`) }
+      try {
+        runtime.disposers.set(tool.name, ctx.tools.register(mcpDefinition(tool), {
+          when: ({ agent }) => Boolean(agent && agent.id && isSessionEnabled(sessionState, agent.id)),
+        }))
+        visible += 1
+      } catch (error) { console.error(`[dsh-m3e-mcp] cannot register ${TOOL_PREFIX}${tool.name}: ${String(error?.message || error)}`) }
     }
     runtime.visible = visible
     return { visible, total: runtime.total, running: clientAlive() }
@@ -406,8 +420,7 @@ export function apply(ctx, config) {
   // 一次只允许一个切换在跑：并发两次 on 会各 spawn 一个子进程，先起的那个没人 stop，变成孤儿
   // （实测：并发后 2 个进程，一次 off 只收掉 1 个）。后到的调用者复用同一个 Promise。
   const applySurfaceOnce = async () => {
-    const surface = readSurface()
-    if (!surface.enabled) { cancelReconnect(); runtime.crashTimes = []; stopClient(); return { ...registryCounts(), current: 'off' } }
+    if (!anyLiveSessionEnabled()) { cancelReconnect(); runtime.crashTimes = []; stopClient(); return { ...registryCounts(), current: 'off' } }
     if (!clientAlive()) {
       stopClient()   // 死掉或半死的 client 先清干净，否则只会对着空工具表再 registerVisible 一遍
       try { await startClient() } catch (error) { runtime.lastError = String(error?.message || error); return { ...registryCounts(), error: `启动失败：${runtime.lastError}` } }
@@ -422,6 +435,31 @@ export function apply(ctx, config) {
     return switching
   }
   hooks.applySurface = applySurface
+  hooks.setSurface = async (sessionId, wanted) => {
+    runtime.liveSessions.add(sessionId)
+    if (wanted === 'on' || wanted === 'off') writeSurface(sessionId, wanted)
+    const applied = await applySurface()
+    return { ...readSurface(sessionId), mcpTools: sessionCounts(sessionId), error: applied.error }
+  }
+
+  const syncLiveSession = (agent) => {
+    const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
+    if (!sessionId || runtime.disposed) return
+    runtime.liveSessions.add(sessionId)
+    if (readSurface(sessionId).enabled) {
+      applySurface().catch((error) => { runtime.lastError = String(error?.message || error) })
+    }
+  }
+  const releaseLiveSession = (agent) => {
+    const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
+    if (!sessionId) return
+    runtime.liveSessions.delete(sessionId)
+    if (!anyLiveSessionEnabled()) {
+      cancelReconnect()
+      runtime.crashTimes = []
+      stopClient()
+    }
+  }
 
   // ---- 自动重连：只在"开关仍然开着"的前提下补，60 秒窗口内最多 3 次（1s / 4s / 9s）----------
   const RECONNECT_DELAYS = settings.reconnectDelays
@@ -432,7 +470,7 @@ export function apply(ctx, config) {
   }
   function scheduleReconnect() {
     if (!settings.autoReconnect || runtime.disposed) return
-    if (!readSurface().enabled) return
+    if (!anyLiveSessionEnabled()) return
     const now = Date.now()
     runtime.crashTimes = runtime.crashTimes.filter((at) => now - at < RECONNECT_WINDOW_MS)
     runtime.crashTimes.push(now)
@@ -445,7 +483,7 @@ export function apply(ctx, config) {
     runtime.reconnecting = true
     runtime.reconnectTimer = setTimeout(() => {
       runtime.reconnectTimer = null
-      if (runtime.disposed || !readSurface().enabled) { runtime.reconnecting = false; return }
+      if (runtime.disposed || !anyLiveSessionEnabled()) { runtime.reconnecting = false; return }
       runtime.restarts += 1
       // 复用同一把串行锁：重连和用户手动切档不能各起一个进程
       applySurface().finally(() => { runtime.reconnecting = false })
@@ -455,10 +493,11 @@ export function apply(ctx, config) {
   }
 
   // ---- 自检：把 probe 的判据搬进插件，用户不用截图问人 --------------------------------------
-  const selfCheck = async () => {
+  const selfCheck = async (sessionId = GLOBAL_SESSION) => {
     const started = Date.now()
-    const surface = readSurface()
-    if (!surface.enabled) return { ok: false, phase: 'surface', surface: surface.surface, error: 'surface is off — run /m3e on first', ms: Date.now() - started }
+    const surface = readSurface(sessionId)
+    if (!surface.enabled) return { ok: false, phase: 'surface', surface: surface.surface, error: 'surface is off in this session — run /m3e on first', ms: Date.now() - started }
+    runtime.liveSessions.add(sessionId)
     await applySurface()
     if (!clientAlive()) return { ok: false, phase: 'start', surface: surface.surface, tools: 0, error: runtime.lastError, ms: Date.now() - started }
     const target = runtime.tools.find((tool) => tool.name === 'list_components') || runtime.tools[0]
@@ -566,10 +605,11 @@ export function apply(ctx, config) {
   hooks.startStudio = startStudio
 
   const definitions = [statusTool({ statusReport }), surfaceTool(hooks)]
+  const sessionGate = ({ agent }) => Boolean(agent && agent.id && isSessionEnabled(sessionState, agent.id))
   ctx.effect(() => {
     const disposers = []
     try {
-      for (const definition of definitions) disposers.push(ctx.tools.register(definition))
+      for (const definition of definitions) disposers.push(ctx.tools.register(definition, { when: sessionGate }))
       return () => { while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } } }
     } catch (error) {
       while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } }
@@ -578,12 +618,22 @@ export function apply(ctx, config) {
   }, 'dsh-m3e-mcp: host tools')
 
   ctx.effect(() => {
-    if (settings.startOnBoot && readSurface().enabled) {
-      applySurface().catch((error) => {
-        runtime.lastError = String(error?.message || error)
-        console.error(`[dsh-m3e-mcp] MCP client did not start: ${runtime.lastError}`)
-      })
+    const disposers = []
+    if (typeof ctx.on === 'function') {
+      const offCreated = ctx.on('agent/created', ({ agent }) => syncLiveSession(agent))
+      const offDisposed = ctx.on('agent/disposed', ({ agent }) => releaseLiveSession(agent))
+      if (typeof offCreated === 'function') disposers.push(offCreated)
+      if (typeof offDisposed === 'function') disposers.push(offDisposed)
     }
+    try {
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['agents'], (scope) => {
+          try { if (scope.agents && typeof scope.agents.list === 'function') for (const agent of scope.agents.list()) syncLiveSession(agent) } catch { /* no agents service */ }
+        })
+      } else if (ctx.agents && typeof ctx.agents.list === 'function') {
+        for (const agent of ctx.agents.list()) syncLiveSession(agent)
+      }
+    } catch { /* no agents service */ }
     // Studio 跟着插件一起起：重启电脑之后不用再手动 npm run studio。
     if (settings.studioAutostart) {
       startStudio().then((result) => {
@@ -592,10 +642,20 @@ export function apply(ctx, config) {
         console.error(`[dsh-m3e-mcp] studio failed: ${String(error?.message || error)}`)
       })
     }
-    return () => { runtime.disposed = true; cancelReconnect(); stopClient(); stopStudio() }
-  }, 'dsh-m3e-mcp: mcp client')
+    return () => {
+      while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } }
+      runtime.disposed = true
+      runtime.liveSessions.clear()
+      cancelReconnect()
+      stopClient()
+      stopStudio()
+    }
+  }, 'dsh-m3e-mcp: sessions and studio')
 
   // ---- Web 路由（输入框那颗开关读它）-----------------------------------------------------
+  const sessionIdOf = (req) => {
+    try { return new URL(req.url || '/', 'http://localhost').searchParams.get('sessionId') || GLOBAL_SESSION } catch { return GLOBAL_SESSION }
+  }
   const httpAuth = createHttpAuth(ctx, settings, TOKEN_FILE)
   ctx.inject(['webServer'], (webCtx) => {
     const route = (pathname, handler, options) => webCtx.effect(
@@ -604,19 +664,25 @@ export function apply(ctx, config) {
     )
     route('/m3e/api/token', (req, res) => sendJson(res, 200, { ok: true, token: httpAuth.token }), { token: false })
     route('/m3e/api/surface', async (req, res) => {
+      let sessionId = sessionIdOf(req)
       if (req.method === 'POST') {
         try {
           const body = await readJsonBody(req)
-          if (body && typeof body.surface === 'string') writeSurface(body.surface)
+          if (body && typeof body.sessionId === 'string' && body.sessionId) sessionId = body.sessionId
+          if (body && typeof body.surface === 'string') writeSurface(sessionId, body.surface)
         } catch { /* keep current */ }
-        const applied = await applySurface()
-        sendJson(res, 200, { ok: true, ...readSurface(), mcpTools: applied })
+        const applied = await hooks.setSurface(sessionId, null)
+        sendJson(res, 200, { ok: true, ...readSurface(sessionId), mcpTools: sessionCounts(sessionId), error: applied.error })
         return
       }
-      sendJson(res, 200, { ok: true, ...readSurface(), mcpTools: registryCounts() })
+      sendJson(res, 200, { ok: true, ...readSurface(sessionId), mcpTools: sessionCounts(sessionId) })
     })
     route('/m3e/api/selfcheck', async (req, res) => {
-      const result = await selfCheck()
+      let sessionId = sessionIdOf(req)
+      if (req.method === 'POST') {
+        try { const body = await readJsonBody(req); if (body && typeof body.sessionId === 'string' && body.sessionId) sessionId = body.sessionId } catch { /* keep current */ }
+      }
+      const result = await selfCheck(sessionId)
       sendJson(res, 200, { ok: true, ...result })
     })
     route('/m3e/api/update', async (req, res) => {
@@ -637,19 +703,20 @@ export function apply(ctx, config) {
       const dispose = commandCtx.commands.register({
         definitionId: 'dsh-m3e-mcp',
         name: 'm3e',
-        description: 'Switch the m3e catalog surface (on/off), report status, self-check, or check for updates',
+        description: 'Switch the m3e catalog surface for this session (on/off), report status, self-check, or check for updates',
         handler: async (invocation) => {
+          const sessionId = invocation && invocation.agent && invocation.agent.id ? invocation.agent.id : GLOBAL_SESSION
           const arg = String(invocation && invocation.rawInput ? invocation.rawInput : '').trim().toLowerCase()
           if (arg === 'on' || arg === 'off') {
-            writeSurface(arg)
-            const applied = await applySurface()
-            const text = applied.error
-              ? `m3e ${arg}: ${applied.error}`
-              : `m3e ${arg} — ${applied.visible}/${applied.total} tools, ${applied.running ? 'server running' : 'server stopped'}`
-            return { kind: applied.error ? 'error' : 'success', text }
+            const result = await hooks.setSurface(sessionId, arg)
+            const t = result.mcpTools || result
+            const text = result.error
+              ? `m3e ${arg}: ${result.error}`
+              : `m3e ${arg} — ${t.visible}/${t.total} tools in this session, ${t.running ? 'server running' : 'server stopped'}`
+            return { kind: result.error ? 'error' : 'success', text }
           }
           if (arg === 'selfcheck') {
-            const result = await selfCheck()
+            const result = await selfCheck(sessionId)
             const detail = result.error || `${result.tools} tools, ${result.tool || 'no call'} answered`
             return { kind: result.ok ? 'success' : 'error', text: `m3e self-check (${result.phase}, ${result.ms}ms): ${result.ok ? 'ok' : 'failed'} — ${detail}` }
           }
@@ -668,10 +735,10 @@ export function apply(ctx, config) {
             return { kind: studio.reachable ? 'success' : 'error', text: `m3e studio: ${tail}` }
           }
           if (arg === 'status' || arg === '') {
-            const status = await statusReport()
+            const status = await statusReport(sessionId)
             const mcp = status.mcp
             const tail = mcp.lastError ? ` · last error: ${mcp.lastError}` : ''
-            return { kind: 'success', text: `m3e: ${mcp.running ? 'running' : 'stopped'} — ${mcp.visible}/${mcp.total} tools · surface ${status.surface} · cli ${status.cliVersion || '?'} (${status.cliSource || 'none'})${tail}` }
+            return { kind: 'success', text: `m3e: ${mcp.running ? 'running' : 'stopped'} — ${mcp.visible}/${mcp.total} tools · surface ${status.surface} in this session · cli ${status.cliVersion || '?'} (${status.cliSource || 'none'})${tail}` }
           }
           return { kind: 'error', text: 'Usage: /m3e [status|on|off|selfcheck|update|studio]' }
         },

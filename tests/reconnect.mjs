@@ -28,20 +28,21 @@ const killChild = () => {
   try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { stdio: 'ignore' }); return true } catch { return false }
 }
 
+const agent = { id: 'reconnect-probe' }
 apply(ctx, { autoReconnect: true, reconnectDelaysMs: [80, 80, 80], initTimeoutMs: 8000, listTimeoutMs: 8000 })
+const surf = registered.get('m3e_surface')
+await surf.execute({ surface: 'on' }, { agent })   // 先让会话开启，MCP 工具才会注册
 const started = Date.now()
 while (Date.now() - started < 15_000 && registered.size < 8) await sleep(100)
 
 const status = registered.get('m3e_status')
-const surf = registered.get('m3e_surface')
-await surf.execute({ surface: 'on' }, {})   // 确保开关是开的，重连才有意义
 
 const result = { killed: 0, firstRestart: null, gaveUp: null }
 if (process.platform === 'win32') {
   killChild()
   result.killed += 1
   await sleep(600)                             // 80ms 退避 + 启动
-  const after = await status.execute({}, {})
+  const after = await status.execute({}, { agent })
   result.firstRestart = { running: after.mcp.running, restarts: after.mcp.restarts, visible: after.mcp.visible }
 
   for (let i = 0; i < 3; i += 1) {
@@ -50,9 +51,9 @@ if (process.platform === 'win32') {
     await sleep(400)
   }
   await sleep(400)
-  const end = await status.execute({}, {})
+  const end = await status.execute({}, { agent })
   result.gaveUp = { running: end.mcp.running, restarts: end.mcp.restarts, error: String(end.mcp.lastError || '') }
-  await surf.execute({ surface: 'on' }, {})    // 收尾：把开关留在开的默认态
+  await surf.execute({ surface: 'on' }, { agent })    // 收尾：把开关留在开的默认态
 }
 
 console.log(JSON.stringify(result))

@@ -1,8 +1,8 @@
 {
   "name": "dsh-m3e-mcp",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "type": "module",
-  "description": "The official @m3e/mcp server bridged into DeepSeek Harness: its six catalog tools registered as mcp__m3e__*, plus a two-position switch (off / on) that unregisters every tool and stops the child process, so an unused MCP costs no context.",
+  "description": "The official @m3e/mcp server bridged into DeepSeek Harness: its six catalog tools registered as mcp__m3e__*, plus a per-conversation two-position switch (off / on) that hides every tool from that conversation and stops the child process when no other conversation uses it.",
   "license": "MIT",
   "author": "YG",
   "engines": {
@@ -40,16 +40,19 @@
     "host/cli-resolve.js",
     "host/mcp-client.js",
     "host/http-util.js",
+    "host/session-state.js",
     "host/studio-serve.mjs",
     "client.js",
     "cordis.patch.yml",
     "dsh.plugin.json",
     "AGENTS.md",
     "README.md",
+    "CHANGELOG.md",
     "icon.svg",
     "studio/",
     "tests/probe.mjs",
     "tests/cli-resolve.test.mjs",
+    "tests/session-state.test.mjs",
     "tests/fixtures/fake-mcp.mjs",
     "tests/reconnect.mjs",
     "tests/fixtures/studio/dev/serve.mjs",
@@ -58,7 +61,7 @@
   "scripts": {
     "vendor": "node scripts/vendor-studio.mjs",
     "probe": "node tests/probe.mjs",
-    "test": "node --test tests/cli-resolve.test.mjs",
+    "test": "node --test tests/cli-resolve.test.mjs tests/session-state.test.mjs",
     "check-version": "node scripts/check-version.mjs"
   },
   "dsh": {

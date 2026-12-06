@@ -2,7 +2,7 @@
 
 ## 这是什么
 
-**一句话**：把官方 `@m3e/mcp` 服务器桥进 DeepSeek Harness，并给一个两档开关。
+**一句话**：把官方 `@m3e/mcp` 服务器桥进 DeepSeek Harness，并给一个**按会话隔离**的两档开关。
 
 **为什么需要它**：DSH 不读工作区的 `.mcp.json`，也不随包提供通用的 MCP 客户端。
 现在每个 `mcp__*` 工具都是某个插件自己 spawn 子进程换来的（`dsh-aoci`、`dsh-unslop` 都是这个模式）。
@@ -10,9 +10,9 @@
 
 1. 用 `process.execPath` 起 `@m3e/mcp` 的 stdio 进程（不依赖 PATH、不依赖 npx）
 2. 把它 `tools/list` 出来的工具注册成 `mcp__m3e__<tool>`
-3. 给一个开关：关掉时**连进程都不留**，工具全部摘掉
+3. 给一个按会话的开关：本会话关掉时工具全部不可见；没有任何会话开启时**连进程都不留**
 
-第 3 条是它和"照抄一份 unslop"的区别：六个编目工具在不用的时候是纯噪声，`0 工具 + 0 进程` 才是真的省。
+第 3 条是它和"照抄一份 unslop"的区别：六个编目工具在不用的时候是纯噪声，`0 工具 + 0 进程` 才是真的省；按会话隔离避免一个会话开启污染所有会话。
 
 ## 结构
 
@@ -21,24 +21,26 @@ host/index.js       桥本体：surface 读写、工具注册/摘除、Studio �
 host/cli-resolve.js CLI 四路解析的纯逻辑：parseVersion/compareVersions/isNewerVersion + cliCandidates/resolveCli（依赖注入，可单测）
 host/mcp-client.js  通用 stdio MCP 客户端：CLIENT_INFO 版本运行时读 package.json（单一真源）
 host/http-util.js   令牌鉴权 + 环回/Host 校验（同上复制，未改）
+host/session-state.js  按 Session 的开关状态纯逻辑：normalize / read / write / enabledSessionIds（5 项单测）
 host/studio-serve.mjs  包内 Studio 的只读静态服务器：同 argv 约定，但不实现 POST /bake
 client.js           输入框左侧那颗开关（关闭 / 开启），走 /m3e/api/surface
 icon.svg            插件图标：24×24 透明底，造型取自 <m3e-switch>（胶囊 track + 选中态 handle + 目录圆点），紫 #7c5cff 与 chip 同色
 icon-preview.html   图标的预览页（16/20/24/32/48/64，明暗两套，外加和 chip 的并排对照）；开发用，不打进包
-cordis.patch.yml    bundle patch，一行挂进 Harness；注释里列了十一个可调 knob（十个常用 + reconnectDelaysMs 只给测试用）
+cordis.patch.yml    bundle patch，一行挂进 Harness；注释里列了常用 knob 与 reconnectDelaysMs（只给测试用）
 dsh.plugin.json     插件清单：contributes.tools 两个 + contributes.mcp ["m3e"]
 tests/probe.mjs     不重启就能验的冒烟脚本（见下，37 项）
 tests/cli-resolve.test.mjs  host/cli-resolve.js 的单测：node --test（11 项，不起进程）
+tests/session-state.test.mjs 会话开关状态的纯函数测试（5 项）
 scripts/check-version.mjs   发布前校验 package.json / dsh.plugin.json / CLIENT_INFO 版本一致（--fix 同步）
 tests/fixtures/fake-mcp.mjs  按模式装死的假 MCP server，只给错误注入用（hang-init / hang-list / hang-call / crash）
 tests/fixtures/studio/dev/serve.mjs  只回 200 的假 Studio，验"插件拉起/收起它"这个动作，不复制真站的渲染
 tests/reconnect.mjs 自动重连的独立验证进程（子进程归属清晰，探针读它的 JSON 结论）
 scripts/vendor-studio.mjs  发版前把 ../m3e-studio 拷成包内 studio/，清单只取它自己的 import map
-studio/             生成产物：377 个文件 / 8.4 MB 的静态站。不进 git，但**必须在 package.json 的 files 里**
+studio/             生成产物：379 个文件 / 8.5 MB 的静态站。不进 git，但**必须在 package.json 的 files 里**
 .gitignore          挡 node_modules / dist / studio / *.log；studio/ 虽被忽略，仍随 npm 包发出去
 ```
 
-状态文件：`<DSH_HOME>/plugins-data/m3e/bridge.json`（`{ surface: "on" | "off", updatedAt }`），令牌在 `http.token`。
+状态文件：`<DSH_HOME>/plugins-data/m3e/sessions.json`（`{ sessions: { "<SessionId>": { surface: "on" | "off", updatedAt } } }`），令牌在 `http.token`。每个会话独立，新会话默认 off。
 
 `npm install` 之后会多出 `node_modules/`（109 个包、约 59 MB）和 `package-lock.json`：
 `@m3e/mcp` 现在是本插件的普通 dependency，随插件走，不再要求用户先 `npm i -g`。
@@ -52,18 +54,19 @@ studio/             生成产物：377 个文件 / 8.4 MB 的静态站。不进 
 ## 开关的工作方式
 
 ```
-client.js  →  POST /m3e/api/surface {surface:"off"|"on"}
-           →  host: writeSurface() 写 bridge.json
-                    applySurface(): off → disposeMcpTools() + stopClient()
-                                    on  → startClient()（首次）或 registerVisible()
+client.js  →  POST /m3e/api/surface {surface:"off"|"on", sessionId}
+           →  host: writeSurface(sessionId) 写 sessions.json
+                    applySurface(): 仅当至少一个 live Session 仍为 on 时保留 client；
+                                    否则 disposeMcpTools() + stopClient()
+                                    工具用 tools.register(..., { when: ({agent}) => 本会话 on }) 控制可见性
 ```
 
-- 启动时：`startOnBoot !== false` 且 bridge 里是 `on` 才自动拉起；关着就一个进程都不起。
+- 新会话默认 off；只有该会话的历史状态为 on 时才自动拉起。一个会话开启不影响其他会话。
 - 切换是**立即**的，不用重启 DSH；只有 `client.js`（前端那一半）改动才需要刷新窗口。
 - 工具自身的 `execute` 会检查 `runtime.client`，关掉后调用会报一句明确的话，而不是挂死。
 - 子进程意外死后 `autoReconnect`（默认 true）按 1s/4s/9s 退避重连，60 秒窗口内最多 3 次；第 4 次停手并把原因写进 `lastError`。手动 `off` 会清空这个计数。
 - 三个入口都能切：chip 菜单、`m3e_surface` 工具、`/m3e on|off|status|selfcheck|update|studio` 命令。
-- Studio **现在随包发**：`studio/` 是 `npm run vendor` 从 m3e-studio 生成的一份静态站（按它的 import map 裁剪，377 个文件 / 8.4 MB），装完插件就有，不用再配 `studioDir`。桥不代理它、不依赖它的源码，但**会把它拉起来**：插件加载时先探活 `studioUrl`（默认 `http://127.0.0.1:4317/`），没起就 spawn，卸载时收掉。目录三源，顺序是 `studioDir` 配置 → 包内 `studio/` → 插件旁边的 `m3e-studio`（开发态），**每个来源自带入口脚本**（包内走 `host/studio-serve.mjs`，其余走 `dev/serve.mjs`）。包内那份不实现 `/bake`。`studioAutostart: false` 退回"只探活、只跳转"。`/m3e/api/studio?start=1` 是"点了才起"的那条路，chip 的"打开 Studio"在不可达时会走它。
+- Studio **现在随包发**：`studio/` 是 `npm run vendor` 从 m3e-studio 生成的一份静态站（按它的 import map 裁剪，379 个文件 / 8.5 MB），装完插件就有，不用再配 `studioDir`。桥不代理它、不依赖它的源码，但**会把它拉起来**：插件加载时先探活 `studioUrl`（默认 `http://127.0.0.1:4317/`），没起就 spawn，卸载时收掉。目录三源，顺序是 `studioDir` 配置 → 包内 `studio/` → 插件旁边的 `m3e-studio`（开发态），**每个来源自带入口脚本**（包内走 `host/studio-serve.mjs`，其余走 `dev/serve.mjs`）。包内那份不实现 `/bake`。`studioAutostart: false` 退回"只探活、只跳转"。`/m3e/api/studio?start=1` 是"点了才起"的那条路，chip 的"打开 Studio"在不可达时会走它。
 - `selfcheck` 会真的调一次 `list_components`（不是只列工具），结论带阶段与耗时；它**不会**替用户把开关打开——surface 关着就直接报 `surface is off`。
 
 ## 怎么开发
@@ -78,7 +81,7 @@ npm install
 
 # 1) 不重启就验（假 ctx 跑 apply，真起进程、真调一次、再关再开）
 node tests/probe.mjs
-#   全绿是 36 项，退出码 0。分组固定，改断言时按这九组对数（3+4+2+4+5+7+2+4+5）：
+#   全绿是 37 项，退出码 0。分组固定，改断言时按这九组对数（3+4+2+4+5+7+2+4+5）：
 #     3  版本比较：相等 / 大小与预发布序 / 解析不了按相等
 #     4  启动面：注册 8 个工具 / list_components 有输出 / running 6/6 / CLI 的 source=package
 #     2  门槛：CLI >= 2.13.8、Host 的 node >= 22
@@ -113,7 +116,7 @@ npm pack --pack-destination dist        # 注意 files 白名单，别把 tests/
 - **两道门槛，不满足就不启动。** `MIN_CLI_VERSION = 2.13.8`（这个桥对着那版协议写的）和 `MIN_NODE_MAJOR = 22`（`@m3e/mcp` 的 engines，而子进程用的是 Host 自己的 `process.execPath`）。`startClient` 先判这两条再 spawn，`m3e_status` 会打出 `cliOutdated` / `nodeSupported` 和"比在用的新"的那份闲置副本。版本比较在 `compareVersions()`，解析不了的一律当相等——宁可漏一个告警，也不制造假告警。
 - **`runtime.client` 非空 ≠ 进程活着。** 子进程退出后 client 对象还在，所以判活一律走 `clientAlive()`（`client.state.running`），不能用 `Boolean(runtime.client)`。`onDown` 会 `stopClient()` 把工具面归零。改回旧写法会重演"status 报 running、再点开启也不重启"——`tests/probe.mjs` 有两条用例守着。
 - **`applySurface` 是串行的。** 并发两次 on 会各 spawn 一个子进程，先起的那个没人 stop，变成孤儿（宿主活着期间一直在跑）。`switching` 那个 Promise 保证后到的调用复用同一次切换。
-- **自动重连只补"意外死"，不补"用户想要它停"。** 触发条件三条：`autoReconnect` 开、`bridge.json` 仍是 on、60 秒窗口内崩溃次数 ≤ 3。手动 `off` 会清空计数并从"off"分支直接返回，不会把进程又拉起来。重连走的是同一个 `applySurface`，所以和手动切档不会各起一个。
+- **自动重连只补"意外死"，不补"用户想要它停"。** 触发条件三条：`autoReconnect` 开、至少一个 live Session 仍是 on、60 秒窗口内崩溃次数 ≤ 3。关掉最后一个开启会话会清空计数并停掉进程，不会把进程又拉起来。重连走的是同一个 `applySurface`，所以和手动切档不会各起一个。
 - **Studio 永远是"先探活、再 spawn"。** 顺序反了就会在端口上叠出第二个进程（重启电脑后残留的那个还没死，新起的抢不到端口、退出，然后用户看到"起不来"）。同理：只有 `probeStudio()` 明确不可达才 spawn，`startStudio()` 并发调用共享同一个 Promise。卸载时必须 `stopStudio()`，否则 DSH 关了它还占着 4317。
 - **vendor 的清单只有 import map 一份。** `scripts/vendor-studio.mjs` 直接读 studio 自己的 import map 逐条拷——页面里少一条映射就是整页白屏，所以不要另外维护第二份文件清单。`@m3e/web/dist` 超过 2 MB 不整份搬（9.9 MB 的 .js 里只有 85 个模块被映射），因此**显式条目必须完整**：加一条 import 就得确认它在那张表里，否则打包版会在那个组件上白屏。
 - **`/m3e` 不依赖 DSH 的内部包。** `CommandDefinitionId` 在运行时就是恒等函数（`brand.js` 里 `return id`），所以传字符串 `'dsh-m3e-mcp'` 即可；用 `ctx.inject(['commands'], …)` 注入而不是写进 `inject` 数组，这样没有该服务的 profile 也能加载插件。
@@ -130,14 +133,14 @@ npm pack --pack-destination dist        # 注意 files 白名单，别把 tests/
 3. ~~**错误注入测试**~~ —— **0.2.2 做了**：`tests/fixtures/fake-mcp.mjs` 按 `FAKE_MCP_MODE` 装死（hang-init / hang-list / hang-call / crash），probe 用独立假 ctx 起四个实例断言：超时后不进 running、`lastError` 指到具体阶段、`tools/list` 失败会回滚工具面、握手失败会收掉子进程、`tools/call` 超时不误杀 server、崩溃带退出码。为此 `initTimeoutMs` / `listTimeoutMs` 从常量变成可注入（默认 20s / 30s）。
 4. ~~**工具校验收紧**~~ —— **0.2.1 做了**：`client.js` 的 POST 不再 `.catch(() => {})`；失败时 chip 变红、显示"失败"+原因、8 秒后退场，并重拉一次真实状态把档位弹回。
 
-5. ~~**Studio 随包发**~~ —— **做了**：`scripts/vendor-studio.mjs` 按 import map 裁出 377 个文件 / 8.4 MB 的静态站；`host/studio-serve.mjs` 只读服务且不实现 `/bake`；目录解析变成 `studioDir` → 包内 → 兄弟目录，每个来源自带入口脚本。装完插件就有 Studio，不用再配路径。
+5. ~~**Studio 随包发**~~ —— **做了**：`scripts/vendor-studio.mjs` 按 import map 裁出 379 个文件 / 8.5 MB 的静态站；`host/studio-serve.mjs` 只读服务且不实现 `/bake`；目录解析变成 `studioDir` → 包内 → 兄弟目录，每个来源自带入口脚本。装完插件就有 Studio，不用再配路径。
 
 ## 不要做
 
 - **不要在这层再包一层语义**（比如"帮我挑组件"）。官方工具就是编目，桥就该只做搬运。
 - **不要把开关做成三档以上**。用户明确要的是"要 / 不要"，多一档就多一份解释成本。
 - **不要在没有 `tests/probe.mjs` 通过的情况下说"改好了"**。它 20 秒跑完，能同时验证注册、调用、卸载三件事（37 项，含版本单一真源断言）。
-- **纯逻辑改动先跑 `npm test`**（`tests/cli-resolve.test.mjs` 11 项，<100ms）：改 CLI 解析/版本比较时它单点定位，不用等 20 秒 probe；两层都要绿。
+- **纯逻辑改动先跑 `npm test`**（`tests/cli-resolve.test.mjs` 与 `tests/session-state.test.mjs` 共 16 项，<100ms）：改 CLI 解析、版本比较或会话状态时单点定位，不用等 20 秒 probe；两层都要绿。
 - **改版本号只改 `package.json`**，然后 `npm run check-version`：`dsh.plugin.json` 与 `CLIENT_INFO` 都从它派生，三处不一致会让 serverInfo 上报假版本。
 - **不要假设 `.mcp.json` 会生效**（见上面硬事实 1），这条已经浪费过一次时间。
 

@@ -7,7 +7,7 @@
 # 为什么要有开关：这六个工具是"查资料"用的，不用的时候挂在上下文里全是噪声。
 #   关闭 = 全部从注册表摘掉 + 子进程停掉（0 工具、0 进程）
 #   开启 = 起进程、列出工具、全部注册
-# 状态存在 <DSH_HOME>/plugins-data/m3e/bridge.json，重启后保持上次的选择。
+# 状态按会话存在 <DSH_HOME>/plugins-data/m3e/sessions.json，重启后保持每个会话的选择。
 #
 # 前提：@m3e/mcp 是这个插件自己的 dependency，装插件时就装好了，不用再 npm i -g。
 #       用 link: 挂开发目录时包管理器不会替你装被链对象的依赖，先在插件目录跑一次 npm install。
@@ -18,8 +18,8 @@
 #   - initTimeoutMs   握手超时（默认 20000）；慢机器可以调大，错误注入测试会调小
 #   - listTimeoutMs   tools/list 超时（默认 30000）
 #   - callTimeoutMs   单次 tools/call 超时（默认 120000）
-#   - startOnBoot     默认 true；设 false 则启动时不自动拉起，等 m3e_surface 叫它
 #   - autoReconnect   默认 true；子进程意外死后按 1s/4s/9s 退避重连，60s 内最多 3 次
+#                     每个会话独立开关；新会话默认 off，状态存 sessions.json
 #
 #   - studioUrl       Studio 的地址（默认 http://127.0.0.1:4317/），只用于探活和跳转
 #   - studioAutostart 默认 true；插件加载时先探活，没起就 spawn 对应目录的入口脚本
@@ -29,6 +29,7 @@
 #   - studioStartTimeoutMs  等它应答的上限（默认 15000）
 #
 # 另有 reconnectDelaysMs（数组，测试用）与 initTimeoutMs/listTimeoutMs，一般不用动。
+# 开关属于 Session，不属于整个 Harness；在哪个会话开启就只影响哪个会话。
 - insert:
     - id: m3e-mcp-host
       name: dsh-m3e-mcp
@@ -37,7 +38,6 @@
         # initTimeoutMs: 20000
         # listTimeoutMs: 30000
         # callTimeoutMs: 120000
-        # startOnBoot: true
         # autoReconnect: true
         # studioUrl: 'http://127.0.0.1:4317/'
         # studioAutostart: true

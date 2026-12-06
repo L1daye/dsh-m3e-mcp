@@ -1,7 +1,7 @@
 // dsh-m3e-mcp — Client half.
 //
 // 输入框左侧一颗开关（"m3e 开启 6/6 ▾"），两档：关闭 / 开启。
-// 关闭 = 官方的 mcp__m3e__* 全部从注册表摘掉、子进程也停掉，省上下文也省内存。
+// 开关属于当前会话：关闭只让本会话看不到 mcp__m3e__*；没有会话开启时子进程才停。
 // 它只跟自己那条路由说话（/m3e/api/surface），不碰别的 DOM。
 window.__ModuleLoader__.load({
   id: 'dsh-m3e-mcp',
@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
 
     const TOKEN_ROUTE = '/m3e/api/token'
     const SURFACE_ROUTE = '/m3e/api/surface'
-    // 两个窗口共用一个 bridge.json：一个窗口切了档，另一个不该等 20 秒轮询才发现。
+    // 多个窗口共享同一份 Session 状态：同一个 Session 的另一个窗口不该等 20 秒轮询才发现。
     const CHANNEL = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dsh-m3e-mcp') : null
 
     let tokenPromise = null
@@ -49,13 +49,13 @@ window.__ModuleLoader__.load({
     const TIERS = [['off', '关闭'], ['on', '开启']]
     const labelOf = (tier) => { const found = TIERS.find((x) => x[0] === tier); return found ? found[1] : tier }
 
-    function Chip() {
-      try { return ChipInner() } catch (error) {
+    function Chip(props) {
+      try { return ChipInner(props || {}) } catch (error) {
         return h('span', { style: { fontSize: '11px', color: '#e06060' } }, 'm3e: ' + String(error && error.message ? error.message : error))
       }
     }
 
-    function ChipInner() {
+    function ChipInner({ sessionId }) {
       const [state, setState] = React.useState(null)
       const [open, setOpen] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
@@ -72,35 +72,38 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => setNote(null), 6000)
         return () => clearTimeout(timer)
       }, [note])
+      const stateUrl = sessionId ? `${SURFACE_ROUTE}?sessionId=${encodeURIComponent(sessionId)}` : SURFACE_ROUTE
       const load = React.useCallback(() => {
-        getJson(SURFACE_ROUTE).then((next) => { setState(next); setError(null) }).catch(() => setState({ surface: 'unknown' }))
-      }, [])
+        getJson(stateUrl).then((next) => { setState(next); setError(null) }).catch(() => setState({ surface: 'unknown' }))
+      }, [stateUrl])
       React.useEffect(() => {
         load()
         const timer = setInterval(load, 20_000)
-        if (CHANNEL) CHANNEL.onmessage = () => load()
+        if (CHANNEL) CHANNEL.onmessage = (event) => {
+          if (!sessionId || !event.data || event.data.sessionId === sessionId) load()
+        }
         return () => { clearInterval(timer); if (CHANNEL) CHANNEL.onmessage = null }
-      }, [load])
-      const surface = state && state.surface ? state.surface : 'on'
+      }, [load, sessionId])
+      const surface = state && state.surface ? state.surface : 'off'
       const tools = state && (state.mcpTools || state.mcp) ? (state.mcpTools || state.mcp) : null
       const pick = (tier) => {
         if (busy || tier === surface) { setOpen(false); return }
         setBusy(true)
         setError(null)
-        postJson(SURFACE_ROUTE, { surface: tier })
+        postJson(SURFACE_ROUTE, { surface: tier, sessionId })
           .then((next) => {
             if (!next || next.ok !== true) throw new Error((next && next.error) || '切档失败')
             const applied = next.mcpTools || next
             if (tier === 'on' && applied && applied.running === false) throw new Error(next.error || 'server 没起来')
             setState(next)
-            if (CHANNEL) CHANNEL.postMessage({ surface: next.surface })
+            if (CHANNEL) CHANNEL.postMessage({ sessionId, surface: next.surface })
           })
           .catch((thrown) => { setError(String(thrown && thrown.message ? thrown.message : thrown)); load() })
           .finally(() => { setBusy(false); setOpen(false) })
       }
       const runSelfCheck = () => {
         setError(null); setNote(null); setBusy(true)
-        postJson('/m3e/api/selfcheck', {})
+        postJson('/m3e/api/selfcheck', { sessionId })
           .then((r) => setNote(`自检：${r.ok ? '通过' : '失败'}（${r.phase}，${r.ms}ms）${r.error ? ` · ${r.error}` : ''}`))
           .catch((thrown) => setError(String(thrown && thrown.message ? thrown.message : thrown)))
           .finally(() => setBusy(false))
@@ -132,7 +135,7 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button',
           className: `dsh-m3e-chip${surface === 'off' ? ' is-off' : ' is-on'}${open ? ' is-open' : ''}${error ? ' is-error' : ''}`,
-          title: error ? `m3e：${error}` : 'm3e：官方的 mcp__m3e__* 工具要不要挂进这轮对话。关闭会停掉子进程，省上下文。',
+          title: error ? `m3e：${error}` : 'm3e：只控制当前会话的 mcp__m3e__* 工具。关闭只影响本会话；没有会话开启时子进程也会停掉。',
           onClick: () => setOpen((value) => !value),
         },
         h('span', { className: 'dsh-m3e-dot', 'aria-hidden': 'true' }),
@@ -205,6 +208,7 @@ window.__ModuleLoader__.load({
           id: 'dsh-m3e-mcp/surface',
           order: 87,
           label: () => 'm3e',
+          inject: (sessionId) => ({ sessionId }),
         }, Chip))
       },
     }
