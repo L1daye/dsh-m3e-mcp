@@ -8,8 +8,14 @@ import { apply } from '../host/index.js'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const registered = new Map()
 const commands = new Map()
+const defNamed = (registry, name, agent = undefined) => (registry && typeof registry.getAll === 'function' ? registry.getAll(agent).find((def) => def && def.name === name) : undefined)
+const totalDefs = (registry) => (registry && typeof registry.getAll === 'function' ? registry.getAll(undefined).length : 0)
 const ctx = {
-  tools: { register: (def) => { registered.set(def.name, def); return () => registered.delete(def.name) } },
+  tools: {
+    register: (def) => { registered.set(def.name, def); return () => registered.delete(def.name) },
+    include: (registry) => { ctx.included = registry; return () => { if (ctx.included === registry) ctx.included = null } },
+    getAll: (agent) => (ctx.included ? ctx.included.getAll(agent) : []),
+  },
   effect: (fn) => { const d = fn(); return () => { if (typeof d === 'function') d() } },
   commands: { register: (def) => { commands.set(def.name, def); return () => commands.delete(def.name) } },
   inject: (_names, cb) => { try { cb(ctx) } catch { /* 没有 webServer 就跳过路由 */ } },
@@ -30,12 +36,12 @@ const killChild = () => {
 
 const agent = { id: 'reconnect-probe' }
 apply(ctx, { autoReconnect: true, reconnectDelaysMs: [80, 80, 80], initTimeoutMs: 8000, listTimeoutMs: 8000 })
-const surf = registered.get('m3e_surface')
+const surf = defNamed(ctx.tools, 'm3e_surface')
 await surf.execute({ surface: 'on' }, { agent })   // 先让会话开启，MCP 工具才会注册
 const started = Date.now()
-while (Date.now() - started < 15_000 && registered.size < 8) await sleep(100)
+while (Date.now() - started < 15_000 && totalDefs(ctx.tools) < 8) await sleep(100)
 
-const status = registered.get('m3e_status')
+const status = defNamed(ctx.tools, 'm3e_status')
 
 const result = { killed: 0, firstRestart: null, gaveUp: null }
 if (process.platform === 'win32') {

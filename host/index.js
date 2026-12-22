@@ -18,6 +18,42 @@ import { createMcpClient } from './mcp-client.js'
 import { compareVersions, isNewerVersion, cliCandidates as cliCandidatesPure, resolveCli as resolveCliPure } from './cli-resolve.js'
 import { GLOBAL_SESSION, normalizeSessionState, readSessionSurface, writeSessionSurface, isSessionEnabled } from './session-state.js'
 import { createHttpAuth, guarded, readJsonBody, sendJson } from './http-util.js'
+// 0.3.0+ 宿主以 @deepseek-ai/dsh-tools/pipeline 提供 AgentToolRegistry；本地源码/旧宿主可能解析不到，
+// 所以用一个契约等价的最小实现保底。真正的调用仍优先在运行时走宿主包。
+let HostAgentToolRegistry = null
+try {
+  const pipeline = await import('@deepseek-ai/dsh-tools/pipeline')
+  HostAgentToolRegistry = pipeline && typeof pipeline.AgentToolRegistry === 'function' ? pipeline.AgentToolRegistry : null
+} catch { /* host package unavailable: fall through to local registry */ }
+
+function localAgentToolRegistry() {
+  const entries = new Map()
+  const added = new WeakMap()
+  return {
+    register(tool) {
+      if (!tool || typeof tool.name !== 'string' || !tool.name) throw new Error('tool definition needs a name')
+      if (entries.has(tool.name)) throw new Error(`tool "${tool.name}" is already registered`)
+      entries.set(tool.name, tool)
+      return () => { if (entries.get(tool.name) === tool) entries.delete(tool.name) }
+    },
+    include() { return () => {} },
+    get(name, scope) {
+      if (scope !== undefined && added.get(scope)?.has(name) !== true) return undefined
+      return entries.get(name)
+    },
+    getAll(scope) {
+      const all = [...entries.values()]
+      if (scope === undefined) return all
+      const names = added.get(scope)
+      return names === undefined ? [] : all.filter((tool) => names.has(tool.name))
+    },
+    set(agent, names) {
+      const unknown = names.filter((name) => !entries.has(name))
+      if (unknown.length > 0) throw new Error(`cannot add unregistered tool${unknown.length > 1 ? 's' : ''} ${unknown.map((name) => `"${name}"`).join(', ')} to an Agent`)
+      added.set(agent, new Set(names))
+    },
+  }
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE_DIR = path.resolve(HERE, '..')
@@ -201,7 +237,7 @@ function surfaceTool(hooks) {
       if (wanted && !Object.prototype.hasOwnProperty.call(SURFACES, wanted)) {
         throw new Error(`unknown surface "${wanted}"; use one of ${SURFACE_ORDER.join(', ')}`)
       }
-      return hooks.setSurface(sessionId, wanted)
+      return hooks.setSurface(sessionId, wanted, exec && exec.agent ? exec.agent : null)
     },
   }
 }
@@ -243,9 +279,11 @@ export function apply(ctx, config) {
   const runtime = {
     client: null, tools: [], disposers: new Map(), total: 0, visible: 0, lastError: null, serverVersion: null,
     reconnectTimer: null, crashTimes: [], restarts: 0, reconnecting: false, disposed: false,
-    liveSessions: new Set(),
+    liveSessions: new Set(), liveAgents: new Map(),
     studio: null, studioStarting: null, studioError: null,
   }
+  const agentTools = HostAgentToolRegistry ? new HostAgentToolRegistry() : localAgentToolRegistry()
+  let agentsService = null
 
   const disposeMcpTools = () => {
     for (const dispose of runtime.disposers.values()) { try { dispose?.() } catch { /* keep going */ } }
@@ -299,13 +337,39 @@ export function apply(ctx, config) {
     }
   }
 
-  const registryCounts = () => ({ total: runtime.total, visible: runtime.visible, running: clientAlive() })
+  const registryCounts = () => ({ total: runtime.total, visible: runtime.disposers.size, running: clientAlive() })
   const sessionCounts = (sessionId) => ({
     total: runtime.total,
-    visible: isSessionEnabled(sessionState, sessionId) ? runtime.visible : 0,
+    visible: isSessionEnabled(sessionState, sessionId) ? runtime.disposers.size : 0,
     running: clientAlive(),
   })
   const anyLiveSessionEnabled = () => [...runtime.liveSessions].some((id) => isSessionEnabled(sessionState, id))
+  // 0.3.0: AgentToolRegistry 的可见集合按 Agent 对象身份（WeakMap）记账，set(agent, names) 的
+  // names 必须是当下已注册进 registry 的名字。所有工具（2 自有 + N 个 MCP）都只注册进 agentTools，
+  // 再通过 ctx.tools.include(agentTools) 暴露；绝不能同时注册到根 ctx.tools，否则会泄漏给所有会话。
+  const registeredToolNames = () => {
+    try { return agentTools.getAll().map((tool) => tool.name) } catch { return [] }
+  }
+  const liveAgentList = () => {
+    const byId = new Map()
+    if (agentsService && typeof agentsService.list === 'function') {
+      try {
+        for (const agent of agentsService.list()) if (agent && typeof agent.id === 'string') byId.set(agent.id, agent)
+      } catch { /* agents service gone */ }
+    }
+    for (const [id, agent] of runtime.liveAgents) if (agent && !byId.has(id)) byId.set(id, agent)
+    return [...byId.values()]
+  }
+  const syncAgentTools = (agent) => {
+    if (!agent || typeof agent.id !== 'string') return
+    const names = isSessionEnabled(sessionState, agent.id) ? registeredToolNames() : []
+    try { agentTools.set(agent, names) } catch (error) {
+      console.error(`[dsh-m3e-mcp] cannot assign tools to session ${agent.id}: ${String(error?.message || error)}`)
+    }
+  }
+  const syncRegisteredTools = () => {
+    for (const agent of liveAgentList()) syncAgentTools(agent)
+  }
 
   const statusReport = async (sessionId = GLOBAL_SESSION) => ({
     node: process.version,
@@ -349,13 +413,12 @@ export function apply(ctx, config) {
     let visible = 0
     for (const tool of runtime.tools) {
       try {
-        runtime.disposers.set(tool.name, ctx.tools.register(mcpDefinition(tool), {
-          when: ({ agent }) => Boolean(agent && agent.id && isSessionEnabled(sessionState, agent.id)),
-        }))
+        runtime.disposers.set(tool.name, agentTools.register(mcpDefinition(tool)))
         visible += 1
       } catch (error) { console.error(`[dsh-m3e-mcp] cannot register ${TOOL_PREFIX}${tool.name}: ${String(error?.message || error)}`) }
     }
     runtime.visible = visible
+    syncRegisteredTools()
     return { visible, total: runtime.total, running: clientAlive() }
   }
 
@@ -435,17 +498,29 @@ export function apply(ctx, config) {
     return switching
   }
   hooks.applySurface = applySurface
-  hooks.setSurface = async (sessionId, wanted) => {
+  hooks.setSurface = async (sessionId, wanted, agentHint = null) => {
     runtime.liveSessions.add(sessionId)
+    if (agentHint && typeof agentHint === 'object' && agentHint.id === sessionId) runtime.liveAgents.set(sessionId, agentHint)
     if (wanted === 'on' || wanted === 'off') writeSurface(sessionId, wanted)
+    const liveAgent = runtime.liveAgents.get(sessionId) || (agentHint && agentHint.id === sessionId ? agentHint : null)
+    if (liveAgent) syncAgentTools(liveAgent)
     const applied = await applySurface()
-    return { ...readSurface(sessionId), mcpTools: sessionCounts(sessionId), error: applied.error }
+    if (liveAgent) syncAgentTools(liveAgent)
+    syncRegisteredTools()
+    // Tool outputs must be lossless JSON: an own property holding `undefined` fails DSH's
+    // snapshotJsonValue and turns a successful switch into ToolOutputError "value is not lossless JSON".
+    const result = { ...readSurface(sessionId), mcpTools: sessionCounts(sessionId) }
+    if (applied.error !== undefined) result.error = applied.error
+    return result
   }
 
   const syncLiveSession = (agent) => {
+    if (runtime.disposed) return
     const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
-    if (!sessionId || runtime.disposed) return
+    if (!sessionId) return
     runtime.liveSessions.add(sessionId)
+    runtime.liveAgents.set(sessionId, agent)
+    syncAgentTools(agent)
     if (readSurface(sessionId).enabled) {
       applySurface().catch((error) => { runtime.lastError = String(error?.message || error) })
     }
@@ -454,6 +529,7 @@ export function apply(ctx, config) {
     const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
     if (!sessionId) return
     runtime.liveSessions.delete(sessionId)
+    runtime.liveAgents.delete(sessionId)
     if (!anyLiveSessionEnabled()) {
       cancelReconnect()
       runtime.crashTimes = []
@@ -605,11 +681,13 @@ export function apply(ctx, config) {
   hooks.startStudio = startStudio
 
   const definitions = [statusTool({ statusReport }), surfaceTool(hooks)]
-  const sessionGate = ({ agent }) => Boolean(agent && agent.id && isSessionEnabled(sessionState, agent.id))
   ctx.effect(() => {
     const disposers = []
     try {
-      for (const definition of definitions) disposers.push(ctx.tools.register(definition, { when: sessionGate }))
+      const includeResult = ctx.tools.include(agentTools)
+      if (typeof includeResult === 'function') disposers.push(includeResult)
+      for (const definition of definitions) disposers.push(agentTools.register(definition))
+      syncRegisteredTools()
       return () => { while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } } }
     } catch (error) {
       while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } }
@@ -628,9 +706,13 @@ export function apply(ctx, config) {
     try {
       if (typeof ctx.inject === 'function') {
         ctx.inject(['agents'], (scope) => {
-          try { if (scope.agents && typeof scope.agents.list === 'function') for (const agent of scope.agents.list()) syncLiveSession(agent) } catch { /* no agents service */ }
+          try {
+            agentsService = scope.agents || null
+            if (scope.agents && typeof scope.agents.list === 'function') for (const agent of scope.agents.list()) syncLiveSession(agent)
+          } catch { /* no agents service */ }
         })
       } else if (ctx.agents && typeof ctx.agents.list === 'function') {
+        agentsService = ctx.agents
         for (const agent of ctx.agents.list()) syncLiveSession(agent)
       }
     } catch { /* no agents service */ }
@@ -645,6 +727,7 @@ export function apply(ctx, config) {
     return () => {
       while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } }
       runtime.disposed = true
+      runtime.liveAgents.clear()
       runtime.liveSessions.clear()
       cancelReconnect()
       stopClient()
@@ -708,7 +791,7 @@ export function apply(ctx, config) {
           const sessionId = invocation && invocation.agent && invocation.agent.id ? invocation.agent.id : GLOBAL_SESSION
           const arg = String(invocation && invocation.rawInput ? invocation.rawInput : '').trim().toLowerCase()
           if (arg === 'on' || arg === 'off') {
-            const result = await hooks.setSurface(sessionId, arg)
+            const result = await hooks.setSurface(sessionId, arg, invocation && invocation.agent ? invocation.agent : null)
             const t = result.mcpTools || result
             const text = result.error
               ? `m3e ${arg}: ${result.error}`

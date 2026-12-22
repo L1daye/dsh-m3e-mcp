@@ -26,9 +26,9 @@ Bridges the six tools of the official [`@m3e/mcp`](https://github.com/matraic/m3
 
 **Prerequisites**
 
-- DeepSeek Harness `>= 0.2.2-rc.1`
+- DeepSeek Harness `>= 0.3.0-rc.2`
 - Node.js `>= 22`
-- `@m3e/mcp >= 2.13.8` — installed automatically as a dependency of this plugin
+- `@m3e/mcp` 2.15.1 — installed automatically as a dependency of this plugin
 
 **1. Install the plugin into a DSH profile**
 
@@ -51,7 +51,7 @@ Find the `m3e` chip left of the composer, open its menu, and choose **开启** (
 You should see:
 
 ```text
-m3e: running — 6/6 tools · surface on in this session · cli 2.13.8 (package)
+m3e: running — 6/6 tools · surface on in this session · cli 2.15.1 (package)
 ```
 
 That is the whole loop: install once, then switch the catalog on only in the conversations that need it.
@@ -84,7 +84,7 @@ dsh plugin --profile desktop add link:E:\test\dsh-m3e-mcp
 
 With a `link:` install, the profile's package manager does not install the linked package's dependencies — run `npm install` once inside the plugin directory first. Installing from a tarball or the registry handles this for you.
 
-> **Slow registry:** installing the dependency tree pulls about 109 packages (about 59 MB) from npm. If that is slow or blocked, switch the registry first:
+> **Slow registry:** installing the dependency tree pulls about 109 packages (about 62 MB) from npm. If that is slow or blocked, switch the registry first:
 > `npm config set registry https://registry.npmmirror.com` (or per command: `npm i --registry=https://registry.npmmirror.com`).
 > Network access is needed at install time, and at run time only when you ask for it: `/m3e update` or the chip's "check for updates" queries npmmirror, then npmjs. Every other path stays offline — the plugin spawns a local CLI and touches no GitHub, no CDN.
 
@@ -132,7 +132,7 @@ Expected output for the two checks:
 
 ```text
 /m3e status
-m3e: running — 6/6 tools · surface on in this session · cli 2.13.8 (package)
+m3e: running — 6/6 tools · surface on in this session · cli 2.15.1 (package)
 
 /m3e selfcheck
 m3e self-check (call, 2ms): ok — 6 tools, list_components answered
@@ -193,7 +193,7 @@ DSH session (on) ──► host/index.js ──► @m3e/mcp/dist/cli.js (stdio)
        └─ client.js (composer chip) ── POST /m3e/api/surface {sessionId, surface}
 ```
 
-Each session's switch is stored in `<DSH_HOME>/plugins-data/m3e/sessions.json`; the tool registry uses a step-time `when` gate keyed by the calling Agent's session id. There is one MCP child for the process, shared by any conversations that are on; it stops when the last one turns off or is disposed.
+Each session's switch is stored in `<DSH_HOME>/plugins-data/m3e/sessions.json`. All tools (the two own tools and the MCP catalog tools) are registered in the plugin's `AgentToolRegistry`, which is included once in `ctx.tools`; `set(agent, names)` is called for each live Agent and whenever a switch changes, so an Agent only ever sees its own conversation's tools. There is one MCP child for the process, shared by any conversations that are on; it stops when the last one turns off or is disposed.
 
 ![Two rows of six phone music-player screens: A on top, designed by the model alone; B below, implemented from the brief; each row shows library, now playing and queue](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg?v=2)
 

@@ -26,9 +26,9 @@
 
 **前置条件**
 
-- DeepSeek Harness `>= 0.2.2-rc.1`
+- DeepSeek Harness `>= 0.3.0-rc.2`
 - Node.js `>= 22`
-- `@m3e/mcp >= 2.13.8` —— 会作为本插件的 dependency 自动安装
+- `@m3e/mcp` 2.15.1 —— 会作为本插件的 dependency 自动安装
 
 **1. 装进 DSH profile**
 
@@ -51,7 +51,7 @@ dsh plugin --profile desktop add dsh-m3e-mcp
 应看到：
 
 ```text
-m3e: running — 6/6 tools · surface on in this session · cli 2.13.8 (package)
+m3e: running — 6/6 tools · surface on in this session · cli 2.15.1 (package)
 ```
 
 整个流程就是：安装一次，之后只在需要的会话里打开目录。
@@ -84,7 +84,7 @@ dsh plugin --profile desktop add link:E:\test\dsh-m3e-mcp
 
 用 `link:` 挂开发目录时，profile 那侧的包管理器不会替你装被链对象的依赖 —— 先在插件目录跑一次 `npm install`。从 tarball / registry 安装的话 npm 会自己装好，这一步可以跳过。
 
-> **国内网络**：安装依赖树会从 npm 源拉约 109 个包（约 59 MB），慢或不通时先把源换成国内镜像：
+> **国内网络**：安装依赖树会从 npm 源拉约 109 个包（约 62 MB），慢或不通时先把源换成国内镜像：
 > `npm config set registry https://registry.npmmirror.com`（或单次 `npm i --registry=https://registry.npmmirror.com`）。
 > 安装期需要网络；运行期只有你主动敲 `/m3e update` 或点「检查更新」才联网（先查 npmmirror，失败再查 npmjs）。其余路径全程离线——插件只 spawn 本地 CLI，不访问 GitHub，也不访问任何 CDN。
 
@@ -132,7 +132,7 @@ chip 上的 `6/6` 是**当前会话**可见的工具数。新会话默认关闭�
 
 ```text
 /m3e status
-m3e: running — 6/6 tools · surface on in this session · cli 2.13.8 (package)
+m3e: running — 6/6 tools · surface on in this session · cli 2.15.1 (package)
 
 /m3e selfcheck
 m3e self-check (call, 2ms): ok — 6 tools, list_components answered
@@ -193,7 +193,7 @@ DSH 会话（开启）──► host/index.js ──► @m3e/mcp/dist/cli.js（s
        └─ client.js（输入框 chip）── POST /m3e/api/surface {sessionId, surface}
 ```
 
-每个会话的开关存在 `<DSH_HOME>/plugins-data/m3e/sessions.json`；工具注册使用按调用 Agent 的 session id 判断的 step-time `when` 条件。整个进程只有一个 MCP 子进程，由所有开启的会话共享；最后一个会话关闭或释放后停止。
+每个会话的开关存在 `<DSH_HOME>/plugins-data/m3e/sessions.json`。所有工具（两个自有工具与 MCP 编目工具）都注册进插件自己的 `AgentToolRegistry`，并通过 `ctx.tools.include` 挂入一次；每个 live Agent 以及每次切档时调用 `set(agent, names)`，所以每个 Agent 只看得到自己会话的工具。整个进程只有一个 MCP 子进程，由所有开启的会话共享；最后一个会话关闭或释放后停止。
 
 ![两行六屏手机音乐播放器：上面 A 由模型自己决定设计，下面 B 按 brief 实现；每行依次是资料库、正在播放、队列](https://raw.githubusercontent.com/L1daye/dsh-m3e-mcp/main/docs/demo-compare.jpg?v=2)
 

@@ -28,7 +28,7 @@ icon.svg            插件图标：24×24 透明底，造型取自 <m3e-switch>�
 icon-preview.html   图标的预览页（16/20/24/32/48/64，明暗两套，外加和 chip 的并排对照）；开发用，不打进包
 cordis.patch.yml    bundle patch，一行挂进 Harness；注释里列了常用 knob 与 reconnectDelaysMs（只给测试用）
 dsh.plugin.json     插件清单：contributes.tools 两个 + contributes.mcp ["m3e"]
-tests/probe.mjs     不重启就能验的冒烟脚本（见下，37 项）
+tests/probe.mjs     不重启就能验的冒烟脚本（见下，42 项，按 0.3.0 的 AgentToolRegistry 契约）
 tests/cli-resolve.test.mjs  host/cli-resolve.js 的单测：node --test（11 项，不起进程）
 tests/session-state.test.mjs 会话开关状态的纯函数测试（5 项）
 scripts/check-version.mjs   发布前校验 package.json / dsh.plugin.json / CLIENT_INFO 版本一致（--fix 同步）
@@ -42,13 +42,13 @@ studio/             生成产物：379 个文件 / 8.5 MB 的静态站。不进 
 
 状态文件：`<DSH_HOME>/plugins-data/m3e/sessions.json`（`{ sessions: { "<SessionId>": { surface: "on" | "off", updatedAt } } }`），令牌在 `http.token`。每个会话独立，新会话默认 off。
 
-`npm install` 之后会多出 `node_modules/`（109 个包、约 59 MB）和 `package-lock.json`：
+`npm install` 之后会多出 `node_modules/`（109 个包、约 62 MB）和 `package-lock.json`：
 `@m3e/mcp` 现在是本插件的普通 dependency，随插件走，不再要求用户先 `npm i -g`。
 
 ## 三条硬事实（踩过才知道）
 
-1. **DSH 不吃 `.mcp.json`。** 往工作区根写 `{"mcpServers":{...}}` 不会生效——那是 VS Code / Codex 的约定。DSH 的 MCP 只能由插件自己持有客户端。判断依据：`settings.yaml` 和 profile 里都没有 MCP 配置位，`dsh-aoci` 源码注释也直说了 "the Harness does not ship `@deepseek-ai/dsh-mcp-client` for every profile"。
-2. **`ctx.tools.register()` 返回 disposer。** 摘工具就是调它。开关切到 off 时先 `dispose()` 再 `client.stop()`，两个都要做，否则会剩一个空转的进程。
+1. **DSH 不吃 `.mcp.json`。** 往工作区根写 `{"mcpServers":{...}}` 不会生效——那是 VS Code / Codex 的约定。DSH 的 MCP 只能由插件自己持有客户端。判断依据：`settings.yaml` 和 profile 里都没有 MCP 配置位。0.3.0 的 asar 里新增了 `@deepseek-ai/dsh-mcp-*` 系列包，但本插件仍自持 stdio 客户端，不依赖这些内部包。
+2. **DSH 0.3.0 起，按会话可见性只能走 `AgentToolRegistry`。** `ctx.tools.register(tool, { when })` 的 `{ when }` 已被删除，第二个参数会被静默丢弃——插件不报错、照常加载，但所有会话都能看到并调用工具。现在所有工具（2 个自有 + N 个 MCP）只 `register` 进插件自己的 `agentTools`，`ctx.tools.include(agentTools)` 只调一次；绝不能再直接 `ctx.tools.register(...)` 到根注册表，否则同样泄漏给所有会话。`set(agent, names)` 按 Agent 对象身份（WeakMap）记账，且对未注册名字抛错：必须先完成 registry 内的注册/注销，再对所有 live Agent 重新 `sync`；同步时要用真实的 Agent 对象（`agent/created`、`ctx.agents.list()`、`exec.agent`），不要拿 `{ id }` 假对象冒充。`@deepseek-ai/dsh-tools/pipeline` 能 import 就用宿主的 `AgentToolRegistry`，import 不到时用 `localAgentToolRegistry()`（与 `dsh-aoci` 同款契约等价兜底）。
 3. **`--dsw-alias-brand-primary` 不是紫的。** 它是 `neutral-bluish-50/1000`，深色主题下接近白；`--dsw-alias-state-warn-primary` 是琥珀 `rgb(245,158,11)`。所以开关的"开启"态用了自己的变量 `--dsh-m3e-on`，默认 `#7c5cff`（从用户给的截图里采样出来的紫色，不是随手挑的）。想换色就覆盖这一个变量。
 
 ## 开关的工作方式
@@ -58,7 +58,9 @@ client.js  →  POST /m3e/api/surface {surface:"off"|"on", sessionId}
            →  host: writeSurface(sessionId) 写 sessions.json
                     applySurface(): 仅当至少一个 live Session 仍为 on 时保留 client；
                                     否则 disposeMcpTools() + stopClient()
-                                    工具用 tools.register(..., { when: ({agent}) => 本会话 on }) 控制可见性
+                    所有工具注册进插件自己的 agentTools（AgentToolRegistry），ctx.tools.include(agentTools) 一次；
+                    set(agent, names)：本会话 on 时给「此刻 registry 里已注册的名字」，off 时给 []；
+                    agent/created / agent/disposed / 每次切档 / MCP 重连后都重新 sync
 ```
 
 - 新会话默认 off；只有该会话的历史状态为 on 时才自动拉起。一个会话开启不影响其他会话。
@@ -81,18 +83,18 @@ npm install
 
 # 1) 不重启就验（假 ctx 跑 apply，真起进程、真调一次、再关再开）
 node tests/probe.mjs
-#   全绿是 37 项，退出码 0。分组固定，改断言时按这九组对数（3+4+2+4+5+7+2+4+5）：
+#   全绿是 42 项，退出码 0。分组固定，改断言时按这十组对数（3+1+2+7+4+5+7+7+2+4）：
 #     3  版本比较：相等 / 大小与预发布序 / 解析不了按相等
-#     4  启动面：注册 8 个工具 / list_components 有输出 / running 6/6 / CLI 的 source=package
-#     2  门槛：CLI >= 2.13.8、Host 的 node >= 22
-#     4  开关：关掉 0 工具且进程停 / 再开 6 个 / 渲染带 6/6 计数 / 收尾停在 on
+#     1  版本单一真源：package.json = dsh.plugin.json，client 从包清单读
+#     2  0.3.0 门禁：off 会话看不到本插件工具 / 工具只注册进 AgentToolRegistry 不注册到根 ctx.tools
+#     7  启动面：注册 8 个工具且只有开启会话可见 / list_components 有输出 / m3e_status 返回值是 lossless JSON / running 6/6 / CLI 的 source=package / CLI >= 2.13.8 / node >= 22
+#     4  开关：m3e_surface 返回值是 lossless JSON / 关掉 0 工具且进程停 / 再开 6 个 / 渲染带 6/6 计数
 #     5  /m3e 命令：status / selfcheck / off+on / studio 给地址 / 非法参数给用法
-#     7  错误注入（tests/fixtures/fake-mcp.mjs）：握手超时 2、tools-list 超时 2、
-#        tools-call 超时 2、启动即崩 1
+#     7  win32 存活判据：kill 后不自欺 / MCP 工具消失且自有工具保留 / 另一会话仍不可见 / 再点开启真重启 / 并发只起一个 / 不留孤儿 / 收尾停在 on
+#     7  错误注入（tests/fixtures/fake-mcp.mjs）：握手超时 2、tools-list 超时 2、tools-call 超时 2、启动即崩 1
 #     2  自动重连：被杀后自己回来 / 连崩 4 次停手（跑在独立进程 tests/reconnect.mjs）
 #     4  Studio 自启：拉起 / 卸载收起 / studioAutostart=false 不起 / studioDir 指错说清原因
-#     5  win32 存活判据：kill 后不自欺 / 工具面归零 / 再点开启真重启 / 并发只起一个 / 不留孤儿
-#   不是 win32 时，"自动重连"与"win32 存活判据"两组打印 [skip]，少 7 项——别当成回归。
+#   不是 win32 时，"自动重连"与"win32 存活判据"两组打印 [skip]，少 9 项（33 项通过）——别当成回归。
 
 # 2) 语法
 node --check host/index.js ; node --check client.js
@@ -134,12 +136,13 @@ npm pack --pack-destination dist        # 注意 files 白名单，别把 tests/
 4. ~~**工具校验收紧**~~ —— **0.2.1 做了**：`client.js` 的 POST 不再 `.catch(() => {})`；失败时 chip 变红、显示"失败"+原因、8 秒后退场，并重拉一次真实状态把档位弹回。
 
 5. ~~**Studio 随包发**~~ —— **做了**：`scripts/vendor-studio.mjs` 按 import map 裁出 379 个文件 / 8.5 MB 的静态站；`host/studio-serve.mjs` 只读服务且不实现 `/bake`；目录解析变成 `studioDir` → 包内 → 兄弟目录，每个来源自带入口脚本。装完插件就有 Studio，不用再配路径。
+6. ~~**@m3e/mcp 2.15.1**~~ —— **0.5.6 做了**：依赖 ^2.15.1（@m3e/web 2.15.1）；修了 m3e_surface 返回值带 `error: undefined` 导致的 "value is not lossless JSON"（成功路径不再带 error 字段）。
 
 ## 不要做
 
 - **不要在这层再包一层语义**（比如"帮我挑组件"）。官方工具就是编目，桥就该只做搬运。
 - **不要把开关做成三档以上**。用户明确要的是"要 / 不要"，多一档就多一份解释成本。
-- **不要在没有 `tests/probe.mjs` 通过的情况下说"改好了"**。它 20 秒跑完，能同时验证注册、调用、卸载三件事（37 项，含版本单一真源断言）。
+- **不要在没有 `tests/probe.mjs` 通过的情况下说"改好了"**。它 20 秒跑完，能同时验证注册、调用、卸载三件事（42 项，含版本单一真源、0.3.0 AgentToolRegistry 门禁与 lossless JSON 返回值断言）。
 - **纯逻辑改动先跑 `npm test`**（`tests/cli-resolve.test.mjs` 与 `tests/session-state.test.mjs` 共 16 项，<100ms）：改 CLI 解析、版本比较或会话状态时单点定位，不用等 20 秒 probe；两层都要绿。
 - **改版本号只改 `package.json`**，然后 `npm run check-version`：`dsh.plugin.json` 与 `CLIENT_INFO` 都从它派生，三处不一致会让 serverInfo 上报假版本。
 - **不要假设 `.mcp.json` 会生效**（见上面硬事实 1），这条已经浪费过一次时间。

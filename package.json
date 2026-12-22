@@ -1,12 +1,12 @@
 {
   "name": "dsh-m3e-mcp",
-  "version": "0.5.4",
+  "version": "0.5.6",
   "type": "module",
   "description": "The official @m3e/mcp server bridged into DeepSeek Harness: its six catalog tools registered as mcp__m3e__*, plus a per-conversation two-position switch (off / on) that hides every tool from that conversation and stops the child process when no other conversation uses it.",
   "license": "MIT",
   "author": "YG",
   "engines": {
-    "dsh": ">=0.2.2-rc.1",
+    "dsh": ">=0.3.0-rc.2",
     "node": ">=22"
   },
   "icon": "./icon.svg",
@@ -27,7 +27,7 @@
   },
   "homepage": "https://github.com/L1daye/dsh-m3e-mcp#readme",
   "dependencies": {
-    "@m3e/mcp": "^2.13.8"
+    "@m3e/mcp": "^2.15.1"
   },
   "exports": {
     ".": "./host/index.js",
